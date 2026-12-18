@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "local-worktree-orchestrator/manifest.schema.json",
+  "title": "local-worktree-orchestrator manifest",
+  "type": "object",
+  "oneOf": [
+    {
+      "required": ["version", "repo", "batch", "tasks"],
+      "properties": {
+        "version": { "type": "integer", "const": 1 },
+        "repo": { "type": "string", "description": "主仓库绝对路径（v1）" },
+        "batch": { "$ref": "#/$defs/batchV1" },
+        "tasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/taskV1" }
+        }
+      }
+    },
+    {
+      "required": ["version", "workspace", "repos", "batch", "tasks"],
+      "properties": {
+        "version": { "type": "integer", "const": 2 },
+        "workspace": { "type": "string", "description": "工作区根绝对路径" },
+        "repos": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "path", "base", "batch_branch", "batch_worktree"],
+            "properties": {
+              "id": { "type": "string" },
+              "path": { "type": "string" },
+              "base": {
+                "type": "string",
+                "description": "该仓合入分支（batch 起点，最终 batch 分支合回此分支）；默认创建时该仓当前分支"
+              },
+              "batch_branch": { "type": "string" },
+              "batch_worktree": { "type": "string" },
+              "delivered_head": {
+                "type": "string",
+                "description": "batch_deliver 合入合入分支后的分支 head"
+              },
+              "deliver_mode": {
+                "type": "string",
+                "enum": ["default", "single"],
+                "description": "本次交付实际使用的模式（来自 batch.config.deliver.commit.mode 快照）"
+              },
+              "deliver_pre_head": {
+                "type": "string",
+                "description": "batch_deliver 开始前的合入分支 head，用于审计与 single 回退"
+              },
+              "deliver_message_path": {
+                "type": "string",
+                "description": "single 模式归档的交付提交信息路径，--continue 复用"
+              }
+            }
+          }
+        },
+        "batch": { "$ref": "#/$defs/batchV2" },
+        "tasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/taskV2" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "batchV1": {
+      "type": "object",
+      "required": ["id", "branch", "worktree", "base", "phase"],
+      "properties": {
+        "id": { "type": "string" },
+        "branch": { "type": "string" },
+        "worktree": { "type": "string" },
+        "base": { "type": "string", "description": "合入分支" },
+        "delivered_head": { "type": "string" },
+        "deliver_mode": {
+          "type": "string",
+          "enum": ["default", "single"],
+          "description": "本次交付使用的提交模式"
+        },
+        "deliver_pre_head": { "type": "string" },
+        "deliver_message_path": { "type": "string" },
+        "phase": {
+          "type": "string",
+          "enum": ["init", "planned", "developing", "integrating", "done"]
+        }
+      }
+    },
+    "batchV2": {
+      "type": "object",
+      "required": ["id", "phase", "meta_dir"],
+      "properties": {
+        "id": { "type": "string" },
+        "phase": {
+          "type": "string",
+          "enum": ["init", "planned", "developing", "integrating", "done"]
+        },
+        "meta_dir": {
+          "type": "string",
+          "description": "batches/<id>/ 绝对路径（manifest + history）"
+        },
+        "config": {
+          "type": "object",
+          "description": "立项时固化的项目配置快照；之后任务提交与交付以它为准",
+          "required": ["global", "deliver"],
+          "properties": {
+            "meta": {
+              "type": "object",
+              "description": "快照来源元数据（不属于 config.yaml 配置树）",
+              "required": ["path", "source", "captured_at"],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "实际读取的 config 路径；使用默认值时为 ''"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": ["explicit", "parallel-root", "default"]
+                },
+                "captured_at": { "type": "string", "format": "date-time" }
+              }
+            },
+            "global": {
+              "type": "object",
+              "required": ["commit"],
+              "properties": {
+                "commit": {
+                  "type": "object",
+                  "required": ["skill"],
+                  "properties": {
+                    "skill": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "全局提交信息规范 skill 列表；config.yaml 中的字符串会归一化为数组"
+                    }
+                  }
+                }
+              }
+            },
+            "deliver": {
+              "type": "object",
+              "required": ["commit"],
+              "properties": {
+                "commit": {
+                  "type": "object",
+                  "required": ["mode"],
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": ["default", "single"]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "taskCommon": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "branch",
+        "depends_on",
+        "scope",
+        "acceptance",
+        "status",
+        "review_round"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "branch": { "type": "string" },
+        "worktree": { "type": "string" },
+        "depends_on": { "type": "array", "items": { "type": "string" } },
+        "scope": { "type": "array", "items": { "type": "string" } },
+        "acceptance": { "type": "array", "items": { "type": "string" } },
+        "status": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "ready",
+            "developing",
+            "done_dev",
+            "changes_requested",
+            "approved",
+            "integrating",
+            "merged",
+            "blocked",
+            "cancelled"
+          ]
+        },
+        "review_round": { "type": "integer", "minimum": 0 },
+        "last_review_path": { "type": "string" },
+        "last_review_notes": { "type": "string" },
+        "last_fix_path": { "type": "string" },
+        "last_fix_notes": { "type": "string" },
+        "from_changes_requested": { "type": "boolean" },
+        "cancel_reason": {
+          "type": "string",
+          "description": "任务作废原因（status=cancelled 时）"
+        },
+        "start_head": {
+          "type": "string",
+          "description": "本轮开发/修复开始时的任务分支 head"
+        },
+        "reviewed_head": {
+          "type": "string",
+          "description": "最近一轮 review 审到的任务分支 head"
+        },
+        "review_branch": {
+          "type": "string",
+          "description": "reviewed_head 所在任务分支"
+        },
+        "approved_head": {
+          "type": "string",
+          "description": "PASS 时冻结的任务分支 head；合入前必须仍等于分支 tip"
+        },
+        "dev_head": {
+          "type": "string",
+          "description": "task_finish 通过时的任务分支 head"
+        },
+        "merged_head": {
+          "type": "string",
+          "description": "线性合入后 batch 分支 head"
+        },
+        "integrating_from_head": {
+          "type": "string",
+          "description": "开始线性集成时 batch 分支 head，用于崩溃恢复与 --abort 回滚"
+        },
+        "integrating_commits": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "本次线性集成需 cherry-pick 的任务提交数"
+        }
+      }
+    },
+    "taskV1": { "allOf": [{ "$ref": "#/$defs/taskCommon" }] },
+    "taskV2": {
+      "allOf": [
+        { "$ref": "#/$defs/taskCommon" },
+        {
+          "type": "object",
+          "required": ["repo_id"],
+          "properties": {
+            "repo_id": { "type": "string", "description": "指向 repos[].id" }
+          }
+        }
+      ]
+    }
+  }
+}

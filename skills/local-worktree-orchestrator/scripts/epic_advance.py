@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Advance epic.phase with precondition checks."""
+
+from __future__ import annotations
+
+import argparse
+
+from common import (
+    EPIC_PHASE_ORDER,
+    add_anchor_args,
+    deps_merged,
+    die,
+    find_manifest_from_args,
+    load_manifest,
+    manifest_lock,
+    save_manifest,
+    validate_task_deps,
+)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="推进 epic.phase")
+    add_anchor_args(p)
+    p.add_argument("--epic", required=True)
+    p.add_argument(
+        "--to",
+        required=True,
+        choices=["planned", "developing", "integrating", "done"],
+    )
+    args = p.parse_args()
+
+    mpath, _kind, _anchor = find_manifest_from_args(args, args.epic)
+    with manifest_lock(mpath):
+        m = load_manifest(mpath)
+        cur = m["epic"]["phase"]
+        target = args.to
+
+        if cur == target:
+            print(f"→ already phase={cur}")
+            return
+
+        if EPIC_PHASE_ORDER.get(target, -1) < EPIC_PHASE_ORDER.get(cur, -1):
+            die(f"禁止回退 phase: {cur} → {target}")
+
+        tasks = m.get("tasks", [])
+
+        if target == "planned":
+            if cur != "init":
+                die(f"进入 planned 需要 phase=init，当前 {cur}")
+            if not tasks:
+                die("进入 planned 前至少有一个任务")
+            validate_task_deps(tasks)
+            for t in tasks:
+                if t["status"] == "planned" and deps_merged(m, t):
+                    t["status"] = "ready"
+
+        elif target == "developing":
+            if cur != "planned":
+                die(
+                    f"进入 developing 需要 phase=planned（当前 {cur}）；请先 task_plan.py",
+                    next_cmds=[
+                        "python3 .../task_plan.py --workspace|--repo ... --epic ..."
+                    ],
+                )
+            if not any(t["status"] == "ready" for t in tasks):
+                die("进入 developing 需要至少一个 ready 任务")
+
+        elif target == "integrating":
+            if cur != "developing":
+                die(f"进入 integrating 需要 phase=developing，当前 {cur}")
+            if not any(t["status"] == "approved" for t in tasks):
+                die("进入 integrating 需要至少一个 approved 任务")
+
+        elif target == "done":
+            if not tasks:
+                die("进入 done 前至少有一个任务")
+            unfinished = [
+                t["id"] for t in tasks if t["status"] not in ("merged", "cancelled")
+            ]
+            if unfinished:
+                die(f"仍有未 merged/cancelled 任务: {', '.join(unfinished)}")
+            all_cancelled = all(t["status"] == "cancelled" for t in tasks)
+            if not all_cancelled and cur != "integrating":
+                die(f"进入 done 需要 phase=integrating，当前 {cur}")
+
+        m["epic"]["phase"] = target
+        save_manifest(mpath, m)
+    print(f"→ phase: {cur} → {target}")
+
+
+if __name__ == "__main__":
+    main()

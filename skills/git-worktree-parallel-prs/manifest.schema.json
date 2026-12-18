@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "git-worktree-parallel-prs/manifest.schema.json",
+  "title": "git-worktree-parallel-prs manifest",
+  "type": "object",
+  "oneOf": [
+    {
+      "required": ["version", "repo", "batch", "tasks"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "integer", "const": 1 },
+        "repo": { "type": "string", "description": "主仓库绝对路径（v1）" },
+        "batch": { "$ref": "#/$defs/batch" },
+        "tasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/taskV1" }
+        }
+      }
+    },
+    {
+      "required": ["version", "workspace", "repos", "batch", "tasks"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "type": "integer", "const": 2 },
+        "workspace": { "type": "string", "description": "工作区根绝对路径" },
+        "repos": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "path"],
+            "properties": {
+              "id": { "type": "string" },
+              "path": { "type": "string", "description": "git 仓库绝对路径" },
+              "base": {
+                "type": "string",
+                "description": "该仓默认合入分支（不含 origin/ 前缀）；创建 batch 时默认取该仓当前分支"
+              }
+            }
+          }
+        },
+        "batch": { "$ref": "#/$defs/batch" },
+        "tasks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/taskV2" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "batch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "base", "phase", "meta_dir"],
+      "properties": {
+        "id": { "type": "string" },
+        "base": {
+          "type": "string",
+          "description": "统一合入分支（不含 origin/ 前缀）；各仓合入分支不同时为空，按 repos[].base 解析"
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["init", "planned", "developing", "integrating", "done"]
+        },
+        "meta_dir": {
+          "type": "string",
+          "description": "batches/<id>/ 绝对路径（manifest + history）"
+        }
+      }
+    },
+    "taskCommon": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "branch",
+        "depends_on",
+        "scope",
+        "acceptance",
+        "status",
+        "review_round",
+        "base"
+      ],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "branch": { "type": "string" },
+        "worktree": { "type": "string" },
+        "base": {
+          "type": "string",
+          "description": "本任务开发分支起点与 PR base（合入分支，不含 origin/ 前缀）；默认继承该仓 repos[].base"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "不闸 task_start；影响 stacked 起点、合入顺序与审核窗口归属。已 merged/cancelled 视为满足；未满足的任务属于下一窗口"
+        },
+        "scope": { "type": "array", "items": { "type": "string" } },
+        "acceptance": { "type": "array", "items": { "type": "string" } },
+        "status": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "ready",
+            "developing",
+            "done_dev",
+            "published",
+            "changes_requested",
+            "approved",
+            "integrating",
+            "merged",
+            "blocked",
+            "cancelled"
+          ]
+        },
+        "review_round": { "type": "integer", "minimum": 0 },
+        "last_review_path": { "type": "string" },
+        "last_review_notes": {
+          "type": "string",
+          "description": "审核短摘要（如 PASS parts=2 findings=3），不存全文"
+        },
+        "last_fix_path": { "type": "string" },
+        "last_fix_notes": {
+          "type": "string",
+          "description": "修复短摘要（如 fixed=4 deferred=1），不存全文"
+        },
+        "from_changes_requested": { "type": "boolean" },
+        "start_head": {
+          "type": "string",
+          "description": "本轮开发/修复开始时的任务分支 head"
+        },
+        "dev_head": {
+          "type": "string",
+          "description": "task_finish 通过时的任务分支 head"
+        },
+        "reviewed_head": {
+          "type": "string",
+          "description": "最近一轮 review 审到的任务分支 head"
+        },
+        "review_branch": {
+          "type": "string",
+          "description": "reviewed_head 所在任务分支"
+        },
+        "approved_head": {
+          "type": "string",
+          "description": "PASS 时冻结的任务分支 head；合入前本地与远端必须一致"
+        },
+        "pr_number": { "type": ["integer", "null"] },
+        "pr_url": { "type": "string" },
+        "merge_method": {
+          "type": "string",
+          "enum": ["", "squash", "merge", "rebase"],
+          "description": "最近一次合入尝试使用的方式；pr_merge --continue 缺省沿用"
+        },
+        "merge_delete_branch": {
+          "type": "boolean",
+          "description": "最近一次合入尝试是否带 --delete-branch；--continue 缺省沿用"
+        },
+        "from_pr": {
+          "type": ["integer", "null"],
+          "description": "若由已有 PR 接手，记录原始编号"
+        },
+        "cancel_reason": {
+          "type": "string",
+          "description": "任务作废原因（status=cancelled 时）"
+        }
+      }
+    },
+    "taskV1": {
+      "allOf": [{ "$ref": "#/$defs/taskCommon" }],
+      "unevaluatedProperties": false
+    },
+    "taskV2": {
+      "allOf": [
+        { "$ref": "#/$defs/taskCommon" },
+        {
+          "type": "object",
+          "required": ["repo_id"],
+          "properties": {
+            "repo_id": {
+              "type": "string",
+              "description": "指向 repos[].id"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

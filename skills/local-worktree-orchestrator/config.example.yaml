@@ -1,0 +1,43 @@
+# local-worktree-orchestrator 项目级配置示例
+#
+# 放置位置（每个项目独立，互不影响）：
+#   $HOME/.local-worktree-orchestrator/<workspace-slug>/config.yaml
+#   $HOME/.local-worktree-orchestrator/<workspace-slug>/config.yml
+#
+# batch_init 读取本配置并固化到 manifest.batch.config 快照；
+# 立项后修改本文件不影响已立项 batch，要变更请新建 batch。
+# batch_deliver 只读快照，不读取本文件；--config 仅用于立项或旧 manifest 补快照。
+# 显式指定：batch_init.py --config <path>
+#
+# 支持的最小 YAML 子集：嵌套映射、"- " 列表、| / > 块文本、引号、# 注释。
+# 不支持锚点、多文档和复杂 flow 语法。
+
+global:
+  commit:
+    # 可选：全局提交信息规范。主代理与子代理在任务 worktree 内提交（开发、修复）
+    # 时必须加载该 skill，并按其要求编写 commit message；交付提交信息同样遵循。
+    # 该 skill 只规范 commit message 的写法（如 storage-review），不做代码审核。
+    # 支持字符串或字符串数组。
+    # skill: storage-review
+    # skill:
+    #   - storage-review
+    #   - go-backend-review
+
+deliver:
+  commit:
+    # 合入各仓合入分支（repos[].base）时的提交模式：
+    #   default - 保留 batch 分支全部提交；优先 ff，无法快进时单次 merge commit（默认）
+    #   single  - merge --squash，整批交付在合入分支只留一个 commit
+    mode: default
+
+# single 模式示例（整批压成一个 commit）：
+#
+# global:
+#   commit:
+#     skill: storage-review
+# deliver:
+#   commit:
+#     mode: single
+#
+# 注意：single 模式首次交付必须通过 --message-file 传入主代理生成的提交信息；
+# 建议先用 batch_deliver.py --plan 查看待交付提交和 diff。
