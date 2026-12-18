@@ -1,0 +1,43 @@
+# git-worktree-parallel-prs 项目级配置示例
+#
+# 放置位置（每个 workspace 独立，互不影响）：
+#   $HOME/.parallel-pr-worktree/<workspace-name>-<path-hash>/config.yaml
+#   $HOME/.parallel-pr-worktree/<workspace-name>-<path-hash>/config.yml
+#
+# batch_init 读取本配置并固化到 manifest.batch.config 快照；
+# 立项后修改本文件不影响已立项 batch，要变更请新建 batch。
+# pr_merge / task_start / task_finish / batch_status 只读快照。
+# 显式指定：batch_init.py --config <path> 或 workspace_discover.py --config <path>
+#
+# 本 skill 的配置只支持 global 层级（与 local-worktree-orchestrator 的
+# global + deliver 不同）；出现 deliver.* 会报错并提示迁移到
+# global.merge.method。
+# 支持的最小 YAML 子集：嵌套映射、"- " 列表、| / > 块文本、引号、# 注释。
+# 不支持锚点、多文档和复杂 flow 语法。
+
+global:
+  commit:
+    # 可选：提交信息规范。任务 worktree 内的开发/修复提交（含 blocked 解冲突时
+    # 新增的提交）必须先加载该 skill 并按其要求编写 commit message。
+    # 只规范 commit message 写法（如 storage-review），不做代码审核。
+    # 支持字符串或字符串数组；别名 skills。
+    # 注意：GitHub 侧 squash/merge 的提交信息由 gh/平台生成，本 skill 无法注入。
+    # skill: storage-review
+    # skill:
+    #   - storage-review
+    #   - go-backend-review
+
+  merge:
+    # 合入前是否询问用户：
+    #   ask  - 审核通过后，pr_merge 前必须向用户确认，合入方式由主代理按改动决定（默认）
+    #   auto - 授权主代理直接 pr_merge，不必逐次确认（仍须汇报 PR、摘要与 checks，
+    #          且不跳过审核、依赖、状态机与冲突处理）
+    mode: ask
+
+    # 仅在 mode=auto 时生效：pr_merge 缺省合入方式
+    # （未传 --method 且任务没有上次尝试时使用）：
+    #   squash - gh pr merge --squash
+    #   merge  - gh pr merge --merge
+    # mode=ask 时本字段被忽略，合入方式由主代理决定并显式传 --method。
+    # 配置只接受 squash|merge；rebase 仅可通过 pr_merge --method 单次使用。
+    method: squash

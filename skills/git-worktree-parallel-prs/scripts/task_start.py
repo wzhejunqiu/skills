@@ -11,9 +11,11 @@ from typing import Optional
 from common import (
     add_anchor_args,
     assert_worktree_path_allowed,
+    batch_config_lines,
     default_base_for_repo,
     die,
     dirty_paths,
+    ensure_batch_config,
     ensure_worktree_branch,
     existing_task_worktree,
     find_manifest_from_args,
@@ -21,6 +23,7 @@ from common import (
     git_out,
     load_manifest,
     manifest_lock,
+    manifest_workspace,
     normalize_base_name,
     ref_exists,
     require_batch_phase,
@@ -171,6 +174,12 @@ def _reopen(m: dict, task: dict, fresh: bool = False) -> None:
     print(f"→ task {task['id']} → developing (reopen from {previous})")
 
 
+def _print_config(snapshot: dict) -> None:
+    print("→ 配置（manifest 快照）：")
+    for line in batch_config_lines(snapshot):
+        print(f"  {line}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="启动或重开任务开发")
     add_anchor_args(p)
@@ -188,6 +197,7 @@ def main() -> None:
         m = load_manifest(mpath)
         require_batch_phase(m, ("developing", "integrating"))
         task = get_task(m, args.task)
+        snapshot = ensure_batch_config(m, mpath, manifest_workspace(m))
         allowed = ["ready", "changes_requested", "approved", "done_dev", "published"]
         if args.fresh:
             allowed.append("developing")
@@ -199,6 +209,8 @@ def main() -> None:
         if task["status"] != "ready":
             _reopen(m, task, fresh=args.fresh)
             save_manifest(mpath, m)
+            _print_config(snapshot)
+            print("下一步：在该 worktree 内开发/修复并 commit；完成后 python3 .../task_finish.py ...")
             return
 
         repo = resolve_task_repo(m, task)
@@ -285,6 +297,7 @@ def main() -> None:
     print(f"→ worktree: {wt}")
     print(f"→ branch: {branch} (from {start_ref})")
     print(f"→ task {task['id']} → developing")
+    _print_config(snapshot)
     print("下一步：起开发子代理；完成后 python3 .../task_finish.py ...")
 
 

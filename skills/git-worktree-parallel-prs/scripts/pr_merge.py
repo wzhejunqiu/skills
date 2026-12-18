@@ -14,15 +14,19 @@ from common import (
     deps_merged,
     die,
     dirty_paths,
+    ensure_batch_config,
     existing_task_worktree,
     find_manifest_from_args,
     load_manifest,
     manifest_lock,
+    manifest_workspace,
     normalize_base_name,
     require_batch_phase,
     resolve_task_repo,
     run_gh,
     save_manifest,
+    snapshot_merge_method,
+    snapshot_merge_mode,
     status_clean,
     task_repo_id,
 )
@@ -183,6 +187,7 @@ def main() -> None:
     with manifest_lock(mpath):
         m = load_manifest(mpath)
         require_batch_phase(m, ("integrating",))
+        snapshot = ensure_batch_config(m, mpath, manifest_workspace(m))
         _recover_integrating(m, mpath)
 
         if args.abort:
@@ -227,8 +232,22 @@ def main() -> None:
             _verify_approved(m, task)
 
         repo = resolve_task_repo(m, task)
+        config_mode = snapshot_merge_mode(snapshot)
+        if config_mode == "auto":
+            config_method = snapshot_merge_method(snapshot)
+            print(f"→ config: mode=auto method={config_method}（manifest 快照）")
+            print("→ mode=auto：已授权主代理自行合入（仍须汇报 PR、改动摘要与 checks）")
+        else:
+            config_method = ""
+            print("→ config: mode=ask（快照 method 不生效，由主代理决定）")
+            print("→ mode=ask：合入前须先向用户确认 PR、改动摘要与 checks；请按改动自行选择 --method")
         # --continue / 重试时沿用上次尝试的合入方式与分支删除策略，避免静默改回 squash。
-        method = args.method or (task.get("merge_method") or "") or "squash"
+        method = (
+            args.method
+            or (task.get("merge_method") or "")
+            or config_method
+            or "squash"
+        )
         if args.delete_branch is None:
             delete_branch = bool(task.get("merge_delete_branch"))
         else:

@@ -20,6 +20,39 @@
 - v1 manifest（顶层 `repo`）仍可通过 `--repo` 定位继续跑；缺 `base` 的旧 manifest 需先用 `task_update.py --base` 补齐（不再默认 `main`）。
 - 旧的无 hash 目录布局（平行根与 `batches/<batch-id>` 均无 hash）同样会被自动发现，其 worktree/history 继续留在原平行根下。
 
+## 项目配置与 manifest 快照
+
+`<平行根>/config.yaml` 按 workspace 隔离，不同项目互不影响；示例见 [config.example.yaml](config.example.yaml)。本 skill **只支持 `global` 层级**（不兼容 local 版的 `deliver` 段）。
+
+```yaml
+global:
+  commit:
+    skill: storage-review        # 可选，字符串或数组；别名 skills
+  merge:
+    mode: ask                    # ask（默认）| auto
+    method: squash               # 仅 mode=auto 时作为缺省；squash | merge
+```
+
+- 读取顺序：显式 `--config` > `<平行根>/config.yaml` > `<平行根>/config.yml` > 默认值（`mode=ask`、`method=squash`、无 commit skill）。
+- 配置只在**勘察/立项**读取：勘察子代理只读该文件并输出“项目配置要求”，`batch_init` 读取后固化到 `manifest.batch.config`。**立项后一律以快照为准**，再改 config 不影响本 batch；要变更请新建 batch。
+- 快照按配置文件层级保存：
+
+```json
+"config": {
+  "meta": {"path": "<实际路径；默认值为 ''>", "source": "explicit|parallel-root|default", "captured_at": "<ISO8601>"},
+  "global": {
+    "commit": {"skill": ["..."]},
+    "merge": {"mode": "ask", "method": "squash"}
+  }
+}
+```
+
+- `global.commit.skill`：全局提交信息规范，不做代码审核。开发/修复/解冲突新增提交在写 message 前必须加载该 skill；`skills` 为别名。GitHub 侧 squash/merge 提交信息由平台生成，本 skill 不注入。
+- `global.merge.mode`：`ask`（默认）合入前必须向用户确认，合入方式由主代理按改动决定（配置 `method` 不生效）；`auto` 授权主代理在 `approved` 后直接 `pr_merge`。`auto` 不跳过审核、依赖闸、状态机、冲突/checks 处理，仍须经 `pr_merge.py` 并汇报 PR/摘要/checks。
+- `global.merge.method`：仅在 `mode=auto` 时作为 `pr_merge` 缺省合入方式，优先级 `--method` > 任务上次尝试（`--continue`/重试沿用）> 快照 > `squash`。`mode=ask` 时快照 method 被忽略，由主代理决定并显式传 `--method`（未传时沿用上次尝试或回退 `squash`）。配置只接受 `squash|merge`；`rebase` 仅可经 CLI 单次使用。
+- 旧 manifest 没有 `batch.config` 时，首次 `task_start` / `task_finish` / `pr_merge` 会按当前 config 自动补快照并持久化；此后只读快照。
+- 出现 `deliver`、`deliver.commit.mode` 或其它未知字段会直接报错并提示迁移，不静默忽略。
+
 ## 安装与认证 gh
 
 没有 gh 就安装，不要降级到网页或手写 REST。
@@ -191,6 +224,9 @@ git -C <repo> fetch --prune
 | `审核未覆盖任务验收项` | `## Acceptance check` 漏项 | 逐条列出任务 acceptance 并给 met/not met |
 | `--part-dir 必须是 <meta_dir>/review` | part 目录传错 | 用 `batch_status` 的 `meta:` 行拼 `<meta_dir>/review` |
 | `review Head 必须是评审时的实际 sha` | 写了 `HEAD` 或过短 sha | 写实际 commit sha（≥7 位）或 `<branch>@<sha>` |
+| `config.yaml 含不支持的顶层字段: deliver` | 使用了 local 版的 `deliver` 段 | 改为 `global.merge.method`（squash/merge）；本 skill 只支持 `global` |
+| `非法 global.merge.mode` / `非法 global.merge.method` | 配置值非法 | `mode` 用 `ask`/`auto`；`method` 用 `squash`/`merge`（`rebase` 仅 CLI 单次使用） |
+| `global.commit.prompt 不受支持` | 使用了已移除的 prompt 字段 | 改用 `global.commit.skill` |
 
 ## worktree 维护
 

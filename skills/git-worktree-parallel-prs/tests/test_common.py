@@ -255,6 +255,156 @@ class HelperTests(unittest.TestCase):
                 quiet(common.find_manifest, "batch-auth", workspace=ws)
 
 
+class ConfigTests(unittest.TestCase):
+    def test_parse_config_yaml_subset(self):
+        data = common.parse_config_yaml(
+            """
+# comment
+global:
+  commit:
+    skill:
+      - storage-review
+      - "go-backend-review"
+  merge:
+    mode: auto  # inline comment
+    method: squash
+"""
+        )
+        self.assertEqual(
+            data["global"]["commit"]["skill"],
+            ["storage-review", "go-backend-review"],
+        )
+        self.assertEqual(
+            data["global"]["merge"], {"mode": "auto", "method": "squash"}
+        )
+
+    def test_load_config_settings_defaults(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td) / "ws"
+            ws.mkdir()
+            settings = common.load_config_settings(ws)
+            self.assertEqual(settings["source"], "default")
+            self.assertEqual(settings["merge_mode"], "ask")
+            self.assertEqual(settings["merge_method"], "squash")
+            self.assertEqual(settings["commit_skills"], [])
+
+    def test_load_config_settings_explicit(self):
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td) / "ws"
+            ws.mkdir()
+            cfg = Path(td) / "cfg.yaml"
+            cfg.write_text(
+                "global:\n"
+                "  commit:\n"
+                "    skill: storage-review\n"
+                "  merge:\n"
+                "    mode: auto\n"
+                "    method: merge\n",
+                encoding="utf-8",
+            )
+            settings = common.load_config_settings(ws, str(cfg))
+            self.assertEqual(settings["source"], "explicit")
+            self.assertEqual(settings["merge_mode"], "auto")
+            self.assertEqual(settings["merge_method"], "merge")
+            self.assertEqual(settings["commit_skills"], ["storage-review"])
+
+    def test_load_config_rejects_invalid_values(self):
+        bad_configs = {
+            "deliver": "deliver:\n  commit:\n    mode: single\n",
+            "rebase": "global:\n  merge:\n    method: rebase\n",
+            "mode": "global:\n  merge:\n    mode: ask-me\n",
+            "unknown": "global:\n  merge:\n    auto: true\n",
+            "prompt": "global:\n  commit:\n    prompt: hello\n",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td) / "ws"
+            ws.mkdir()
+            root = common.parallel_root_ws(ws)
+            root.mkdir(parents=True)
+            cfg = root / "config.yaml"
+            for name, text in bad_configs.items():
+                with self.subTest(name=name):
+                    cfg.write_text(text, encoding="utf-8")
+                    with self.assertRaises(SystemExit):
+                        quiet(common.load_config_settings, ws)
+
+    def test_config_snapshot_roundtrip(self):
+        settings = {
+            "path": "/tmp/config.yaml",
+            "source": "parallel-root",
+            "commit_skills": ["storage-review"],
+            "merge_mode": "auto",
+            "merge_method": "merge",
+        }
+        snapshot = common.capture_config_snapshot(settings)
+        common.validate_config_snapshot(snapshot)
+        self.assertEqual(common.snapshot_merge_mode(snapshot), "auto")
+        self.assertEqual(common.snapshot_merge_method(snapshot), "merge")
+        self.assertEqual(common.snapshot_commit_skills(snapshot), ["storage-review"])
+        lines = common.batch_config_lines(snapshot)
+        self.assertTrue(any("global.merge.mode: auto" in line for line in lines))
+        self.assertTrue(
+            any("mode=auto 时的 pr_merge 缺省值" in line for line in lines)
+        )
+        self.assertTrue(any("mode=auto" in line for line in lines))
+
+        broken = {
+            "meta": {},
+            "global": {"commit": {"skill": []}, "merge": {"mode": "auto"}},
+        }
+        with self.assertRaises(SystemExit):
+            quiet(common.validate_config_snapshot, broken)
+
+    def test_config_lines_mark_method_inactive_for_ask(self):
+        settings = {
+            "path": "",
+            "source": "default",
+            "commit_skills": [],
+            "merge_mode": "ask",
+            "merge_method": "merge",
+        }
+        lines = common.config_requirement_lines(settings)
+        self.assertTrue(
+            any("mode=ask 时不生效" in line for line in lines), lines
+        )
+        self.assertTrue(
+            any("由主代理按改动自行决定" in line for line in lines), lines
+        )
+
+    def test_ensure_batch_config_backfills_manifest(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(
+            Path, "home", return_value=Path(td)
+        ):
+            ws = Path(td) / "ws"
+            ws.mkdir()
+            root = common.parallel_root_ws(ws)
+            root.mkdir(parents=True)
+            (root / "config.yaml").write_text(
+                "global:\n  merge:\n    mode: auto\n", encoding="utf-8"
+            )
+            meta = common.batch_meta_dir_ws(ws, "batch/test")
+            meta.mkdir(parents=True)
+            mpath = meta / "manifest.json"
+            manifest = {
+                "version": 2,
+                "workspace": str(ws),
+                "repos": [{"id": "_root", "path": str(ws)}],
+                "batch": {
+                    "id": "batch/test",
+                    "base": "main",
+                    "phase": "init",
+                    "meta_dir": str(meta),
+                },
+                "tasks": [],
+            }
+            snapshot = common.ensure_batch_config(manifest, mpath, ws)
+            self.assertEqual(common.snapshot_merge_mode(snapshot), "auto")
+            saved = json.loads(mpath.read_text(encoding="utf-8"))
+            self.assertEqual(
+                saved["batch"]["config"]["global"]["merge"]["mode"], "auto"
+            )
+
+
 class GitBaseTests(unittest.TestCase):
     def _git(self, repo: Path, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(

@@ -62,7 +62,7 @@ flowchart TD
   blocked -->|task_cancel| cancelled
 ```
 
-仅 `published` 可审；仅 `approved` 可合入。合入前主代理必须向用户确认。冲突 / checks 失败走 `blocked` → 子代理处理后 `--continue`；需要新提交时先 `--abort` 回 approved，再重开开发并复审。`integrating` 中断后再次运行会查询远端：已 MERGED 则补记 `merged`，否则恢复 `approved`；`--abort` 时若远端已 MERGED 也补记 `merged`。`approved` 任务若 `task_update --base` 真正改变了 base，`approved_head` 立即作废并回退 `published`，必须重开复审（换基见下文 `--fresh`）。`cancelled` 由 `task_cancel.py` 标记，不会自动关闭 PR；`batch_cleanup` 会清理其 worktree/分支。
+仅 `published` 可审；仅 `approved` 可合入。合入前主代理必须向用户确认（快照 `global.merge.mode=auto` 时除外）。冲突 / checks 失败走 `blocked` → 子代理处理后 `--continue`；需要新提交时先 `--abort` 回 approved，再重开开发并复审。`integrating` 中断后再次运行会查询远端：已 MERGED 则补记 `merged`，否则恢复 `approved`；`--abort` 时若远端已 MERGED 也补记 `merged`。`approved` 任务若 `task_update --base` 真正改变了 base，`approved_head` 立即作废并回退 `published`，必须重开复审（换基见下文 `--fresh`）。`cancelled` 由 `task_cancel.py` 标记，不会自动关闭 PR；`batch_cleanup` 会清理其 worktree/分支。
 
 ## 路径约定（workspace umbrella，manifest v2）
 
@@ -78,12 +78,33 @@ flowchart TD
 - 禁止建在 `/tmp`（含 `/private/tmp`），禁止建在**该任务所属仓**内部
 - v1 单仓 manifest 仍可读可跑；缺 `base` 的旧 manifest 需先用 `task_update.py --base` 补齐（不再默认 `main`）
 
+## 项目配置（config.yaml，仅 global 层级）
+
+每个 workspace 在平行根有自己的 `config.yaml`（示例见 [config.example.yaml](config.example.yaml)），本 skill 只支持 `global` 层级：
+
+```yaml
+global:
+  commit:
+    skill: storage-review   # 可选：字符串或数组；别名 skills
+  merge:
+    mode: ask               # ask：合入前向用户确认（默认）；auto：授权主代理自行合入
+    method: squash          # squash | merge：仅 mode=auto 时作为 pr_merge 缺省
+```
+
+- 位置与读取顺序：显式 `--config` > `<平行根>/config.yaml` > `<平行根>/config.yml` > 默认值（`mode=ask`、`method=squash`、无 commit skill）。
+- `batch_init` 读取后固化到 `manifest.batch.config` 快照；**立项后以快照为准**，再改 config 不影响本 batch，要变更请新建 batch。旧 manifest 无快照时，首次 `task_start` / `task_finish` / `pr_merge` 自动补快照。
+- `global.commit.skill`：任务 worktree 内开发/修复提交（含 blocked 解冲突时新增的提交）写 message 前必须加载该 skill；GitHub 侧 squash/merge 提交信息由平台生成，本 skill 不注入。
+- `global.merge.mode=ask`：审核通过后 `pr_merge` 前必须向用户确认（默认）；合入方式由主代理按改动自行决定，配置 `method` **不生效**。`mode=auto`：授权主代理直接合入，不必逐次确认；仍须汇报 PR、摘要与 checks，且不跳过审核、依赖、状态机与冲突处理，禁止裸 `gh pr merge`。
+- `global.merge.method` 仅在 `mode=auto` 时作为 `pr_merge` 缺省值；优先级 `--method` > 任务上次尝试（`--continue`/重试沿用）> 快照 > `squash`。`mode=ask` 时快照 method 被忽略，由主代理决定并显式传 `--method`（未传时沿用上次尝试或回退 `squash`）。配置只接受 `squash|merge`，`rebase` 仅可经 `--method` 单次使用。
+- 出现 `deliver.*` 或其它未知字段会报错，不静默忽略（本 skill 不兼容 local 版的 `deliver` 段）。
+
 ## 阶段 0：勘察
 
 主代理用会话工作区路径采集，再起**勘察子代理**解读。子代理**不**跑 `SCRIPTS`。
 
 ```bash
 python3 SCRIPTS/workspace_discover.py --workspace <ws>
+# 需要显式配置文件时：--config <path>
 # 对 discover 出的每个 path（或勘察后候选仓）可加：
 git -C <repo> status --short
 git -C <repo> worktree list
@@ -91,7 +112,18 @@ python3 SCRIPTS/batch_status.py --workspace <ws> --batch <batch-id>   # 若已�
 gh auth status
 ```
 
-子代理交付：**要修改的 repo 列表（id + path + 理由）**、各仓脏工作区风险、已有 batch 接手建议、`gh` 是否就绪、建议 batch 名，以及**合入分支**（默认各仓当前分支）与**开发分支**（任务 worktree 分支，从合入分支创建）建议。合入分支无法确定（detached HEAD、用户要求统一分支但未给出）时必须向用户确认，禁止猜主干；多仓当前分支不同时按各仓分别记录。主代理据此决策。
+子代理交付：**要修改的 repo 列表（id + path + 理由）**、各仓脏工作区风险、已有 batch 接手建议、`gh` 是否就绪、建议 batch 名，以及**合入分支**（默认各仓当前分支）与**开发分支**（任务 worktree 分支，从合入分支创建）建议。合入分支无法确定（detached HEAD、用户要求统一分支但未给出）时必须向用户确认，禁止猜主干；多仓当前分支不同时按各仓分别记录。勘察子代理还必须**只读**主代理转交的 `workspace_discover` 输出中的 `config:` 路径（不存在则按默认值），交付固定块：
+
+```text
+项目配置要求
+- 配置来源：<路径 / 未配置，使用默认值>
+- global.commit.skill: <skill 列表 / 未配置>
+- global.merge.mode: <ask|auto>
+- global.merge.method: <squash|merge；仅 mode=auto 时作为缺省>
+- 后续约束：开发/修复提交按 skill；ask 时合入方式由主代理决定；auto 时缺省 method 取快照
+```
+
+主代理据此决策；立项时把该固定块原样带入配置快照核对。
 
 任一候选仓有未提交改动时，禁止碰其 index。即便干净，**默认仍禁止在主工作区（含各仓检出树）改文件**——只改任务 worktree。
 
@@ -105,6 +137,7 @@ gh auth status
 python3 SCRIPTS/batch_init.py --workspace <ws> --batch batch/<name> --repos '["api","web"]'
 # 合入分支默认各仓当前分支；需要统一或逐仓指定时：
 #   --base feature/x  或  --repo-base '[["api","feature/api"],["web","feature/web"]]'
+# 需要显式配置文件时：--config <path>（默认读 <平行根>/config.yaml）
 # 单仓快捷：--repo <path>（可省略 --repos）
 python3 SCRIPTS/task_add.py --workspace <ws> --batch batch/<name> --id T1 --repo-id api \
   --title "..." --scope '["path"]' --acceptance '["..."]' --depends-on ""
@@ -116,6 +149,8 @@ python3 SCRIPTS/batch_advance.py --workspace <ws> --batch batch/<name> --to deve
 ```
 
 **合入分支 `--base`**：省略时**逐仓取当前分支**（不要求是主干）。显式传 `--base` 时作为所有纳入仓的统一合入分支；`--repo-base` 可按仓覆盖。脚本逐仓校验 ref，缺失会报错。用户未指定且当前分支无法确定（detached HEAD 等）时**必须先向用户确认**，不猜 `main` / `develop` / `master`。任务分支从该仓合入分支创建，PR base 与 `pr_merge` 目标也都是它。
+
+**项目配置快照**：`batch_init` 会读取项目配置并固化到 `manifest.batch.config`（`global.commit.skill`、`global.merge.mode/method`）。**立项后以快照为准**：再改 config 不影响本 batch 的提交规范与合入行为；要变更请新建 batch。立项输出与 `batch_status` 都会打印快照要求。
 
 **任务清单一次拆全**：`task_add` 仅允许 `init`/`planned`；进入 `developing` 后冻结。`scope` 为字符串数组（可空），`acceptance` 为非空字符串数组且至少一条；from-pr 也必须提供 acceptance。v2 的 `--repo-id` 必填。被依赖任务必须先 `task_add`（任务表按拓扑序给出）。未开始（`planned`/`ready`）任务可用 `task_update.py` 修改 title/scope/acceptance/depends_on/base；已开始任务仅可用 `--base` 调整合入分支（如 stacked 父任务合并后切回），其它字段冻结，且 **`approved`/`blocked` 任务 base 真变时会作废 `approved_head`**（approved 回退 published，blocked 需先 `--abort`），必须重开复审。放弃任务用 `task_cancel.py` 标 `cancelled`（不自动关 PR）。
 
@@ -136,7 +171,7 @@ python3 SCRIPTS/batch_advance.py --workspace <ws> --batch batch/<name> --to deve
 ### 2.1 开发窗口（禁止审核）
 
 1. 对同窗口所有 ready 任务（依赖已满足）逐个 `task_start.py --task <id>`。可并行起开发子代理，但状态脚本仍由主代理串行执行。脚本记录本轮 `start_head`，并复验已有 worktree 的分支、HEAD 和干净区。
-2. 开发子代理只改该任务 worktree 并 commit。一个任务可拆多个子任务：子任务在同一任务分支上分别提交，只提交到本地，不逐个发布；全部子任务完成后再结束该任务。
+2. 开发子代理只改该任务 worktree 并 commit，提交信息必须遵循快照 `global.commit.skill`（如有；写 message 前先加载该 skill）。一个任务可拆多个子任务：子任务在同一任务分支上分别提交，只提交到本地，不逐个发布；全部子任务完成后再结束该任务。
 3. 主代理逐个 `task_finish.py --task <id>`（首轮不要带 fix notes）→ 校验本轮起点上有追加提交，记录 `dev_head` → `done_dev`。
 4. **开发窗口内不得调用 `task_review.py`**。同窗口仍有 `developing`/`done_dev`，或依赖已满足却仍 `planned`/`ready` 的任务时，审核会被脚本拒绝；依赖未满足的任务归入下一窗口，不阻塞本轮。
 
@@ -163,10 +198,10 @@ python3 SCRIPTS/batch_advance.py --workspace <ws> --batch batch/<name> --to deve
 
 ### 2.4 统一修复与复审
 
-1. 统一审核后只对 FAIL（`changes_requested`）的任务统一处理：主代理逐个 `task_start.py` 复用 worktree，修复子代理读取各自任务的 `last_review_path`，按 [fix-format.md](fix-format.md) 汇报 Responses（`fixed` 必填 `Test`）。Fix notes 固定写到 `<meta_dir>/R<n>-fix.md`，`n` 为上轮 `review_round`，**禁止写进任务 worktree 或主工作区**。
+1. 统一审核后只对 FAIL（`changes_requested`）的任务统一处理：主代理逐个 `task_start.py` 复用 worktree，修复子代理读取各自任务的 `last_review_path`，按 [fix-format.md](fix-format.md) 汇报 Responses（`fixed` 必填 `Test`）；修复提交信息同样遵循快照 `global.commit.skill`（如有）。Fix notes 固定写到 `<meta_dir>/R<n>-fix.md`，`n` 为上轮 `review_round`，**禁止写进任务 worktree 或主工作区**。
 2. 修复子代理必须参考同窗口其它任务的已批准实现，避免修一个任务又破坏另一个任务的契约。若修复必须改动其它任务代码，先重开受影响任务并把它也修到 `done_dev`、重新发布，再统一复审；不要只复审判 FAIL 的任务。
 3. 主代理逐个 `task_finish.py --fix-notes-file <meta_dir>/R<n>-fix.md` → `task_publish.py` → 统一复审这些任务（R<n+1>）。已 PASS 且未改动的任务保持 `approved`，不重复审。
-4. `approved`；合入前必须再向用户确认。
+4. `approved`；合入前必须再向用户确认（快照 `global.merge.mode=auto` 时除外）。
 5. 任务无法继续：主代理 `task_cancel.py --task <id> --reason "..."` → `cancelled`（不自动关 PR）。
 
 finish/publish 后又提交时，用 `task_start` 从 done_dev/published 重开，再 finish/publish；approved 后需改动也必须重开。**只有 `changes_requested` 重开才是修复轮**（要求 fix notes），done_dev/published/approved 重开按新一轮开发处理，不会要求重写已归档的 `R<n>-fix.md`。修复轮含 fixed 时必须在 reviewed_head 上追加提交；全部 wontfix/deferred 可零提交。Fix 的所有校验与归档预检必须先于落盘。
@@ -197,25 +232,29 @@ finish/publish 后又提交时，用 `task_start` 从 done_dev/published 重开�
 
 ### 子代理 prompt 必填
 
-- **勘察**：workspace、`workspace_discover` 原文、各仓 status/worktree/`gh`/可选 `batch_status`；禁止跑 `SCRIPTS`；交付**要改的 repos（id+path+理由）**、**合入分支**（默认各仓当前分支）与**开发分支**建议、立项建议；合入分支不确定时明确要求主代理向用户确认。
+- **勘察**：workspace、`workspace_discover` 原文、转交的 `config:` 路径（子代理只读，不存在则按默认值）、各仓 status/worktree/`gh`/可选 `batch_status`；禁止跑 `SCRIPTS`；交付**要改的 repos（id+path+理由）**、**合入分支**（默认各仓当前分支）与**开发分支**建议、**“项目配置要求”固定块**、立项建议；合入分支不确定时明确要求主代理向用户确认。
 - **立项**：workspace、用户目标、discover 列表、建议 batch、**合入分支**（默认各仓当前分支）与 `--repos`；禁止跑 `SCRIPTS`；交付完整任务表（含 **`repo_id`**，或 `--from-pr`）。
-- **开发/修复**：workspace、**repo_id**、repo 与 worktree 绝对路径、**开发分支**、**合入分支（base）**、acceptance、scope、隔离要求；修复必给 `last_review_path`、Fix notes 目标路径 `<meta_dir>/R<n>-fix.md`（`n` = 上轮 `review_round`）和同窗口其它任务的实现摘要，修复子代理必读 [fix-format.md](fix-format.md)，并按其输出 Responses（`fixed` 必填 `Test`，`wontfix/deferred` 必填 `Note`）；**禁止把 notes 写进任务 worktree 或主工作区**；禁止跑 `SCRIPTS`。
+- **开发/修复**：workspace、**repo_id**、repo 与 worktree 绝对路径、**开发分支**、**合入分支（base）**、acceptance、scope、隔离要求、**快照中的 `global.commit.skill`**（如有，要求提交前先加载并遵循）；修复必给 `last_review_path`、Fix notes 目标路径 `<meta_dir>/R<n>-fix.md`（`n` = 上轮 `review_round`）和同窗口其它任务的实现摘要，修复子代理必读 [fix-format.md](fix-format.md)，并按其输出 Responses（`fixed` 必填 `Test`，`wontfix/deferred` 必填 `Note`）；**禁止把 notes 写进任务 worktree 或主工作区**；禁止跑 `SCRIPTS`。
 - **审核（可并行）**：审核子代理必读 [review-format.md](review-format.md)；worktree、首轮 `git diff <base>...HEAD` / 修复轮 `git diff <reviewed_head>...HEAD` 并附上轮 findings 回归、PR 链接、acceptance、历史路径、**本轮编号 n（= `review_round` + 1）**、**part 编号 k/N 与审核范围 Focus**；同窗口多任务时附同批任务清单（id、repo/worktree、branch、PR、acceptance、diff 范围），要求做跨任务一致性检查；写到 `<meta_dir>/review/R<n>-review-part<k>.md`，finding 用 `R<n>-p<k>-<m>: <短标题>`，`Location` 必须是仓库相对 `path:line`，`Snippet` 必须贴评审时原文代码；所有 part 必须同一 Base/Head，`Head` 必须是实际 sha（禁止 `HEAD`）；**只返回路径 + Verdict + finding 数 + blocker/major 数，禁止返回全文**；禁止跑 `SCRIPTS`、禁止改码。
 - **合入受阻**：workspace、**repo_id**/PR、blocked 原因、相关 worktree；只处理冲突/checks 并汇报；禁止自行 `pr_merge` / `gh pr merge`。
 
 ## 阶段 3：合入（串行，主代理跑脚本）
 
 ```bash
-# 主代理先向用户确认：PR 链接、改动摘要、checks、method
+# mode=ask（默认）：先向用户确认 PR 链接、改动摘要与 checks；按改动自行选择 --method（配置 method 不生效）
+# mode=auto：可直接执行，无需逐次确认；可省略 --method（缺省取快照），仍须汇报 PR、摘要与 checks
 python3 SCRIPTS/batch_advance.py <anchor> --batch <id> --to integrating
+# mode=ask：主代理按改动自行决定并显式传入
 python3 SCRIPTS/pr_merge.py <anchor> --batch <id> --method squash
+# mode=auto：可省略 --method，缺省取快照 global.merge.method
+python3 SCRIPTS/pr_merge.py <anchor> --batch <id>
 # 失败 → blocked；子代理排除阻塞并汇报后：
 python3 SCRIPTS/pr_merge.py <anchor> --batch <id> --continue
 # 需要放弃本次合入或解冲突需要新提交、必须复审时：
 python3 SCRIPTS/pr_merge.py <anchor> --batch <id> --task <id> --abort
 ```
 
-`pr_merge` / `gh pr merge` **仅主代理**经脚本执行。同时只推进一个合入。`blocked` 时才起子代理处理，处理完由主代理 `--continue`。`--continue`/重试缺省**沿用该任务上次尝试的 `--method` 与 `--delete-branch`**（首次默认 `squash`、不删分支），需改变时显式重传。
+`pr_merge` / `gh pr merge` **仅主代理**经脚本执行。同时只推进一个合入。`blocked` 时才起子代理处理，处理完由主代理 `--continue`。合入前是否需用户确认由快照 `global.merge.mode` 决定（`ask` 必须确认；`auto` 可直接执行，但仍须汇报且不得跳过任何状态机闸门）。`mode=auto` 时首次合入缺省 method 来自快照 `global.merge.method`；`mode=ask` 时快照 method 不生效，由主代理按改动自行决定并传入 `--method`。`--continue`/重试缺省**沿用该任务上次尝试的 `--method` 与 `--delete-branch`**（首次不删分支），需改变时显式重传。
 
 `pr_merge` 会校验：PR base 与任务 `base`（合入分支）一致、依赖已 `merged`/`cancelled`、无冲突（`mergeable=CONFLICTING` / `mergeStateStatus=DIRTY` 直接 blocked）；本地 branch/worktree HEAD 与远端 headRefOid 必须都等于 approved_head。**合入方向固定为任务开发分支 → 任务 `base`，不强制主干**。base/HEAD 这类**合入前**校验失败会直接报错、任务停留 `approved`（不进 blocked）；进入合入后的失败才置 `blocked`。`--continue` 同样复核；若需新提交，先 abort 再重开复审。integrating 中断后再次运行会查询远端，已 MERGED 则补记，否则恢复 approved。merge 命令成功后也须再次确认 PR state=MERGED。
 
@@ -239,4 +278,4 @@ cleanup 仅处理 `merged`/`cancelled`：先 prune；空 worktree 跳过，存�
 
 ## 交付报告
 
-目录↔分支↔PR↔状态↔`review_round`↔history 路径；并行审核列出每轮 `R<n>-review-part<k>.md` 与主 review 路径；`cancelled` 任务附 `cancel_reason` 与未关闭的 PR；子代理结论原样转述；附主工作区 `git status` 证明未触碰；声明 `batches/<id>/` 元数据已保留。
+目录↔分支↔PR↔状态↔`review_round`↔history 路径；并行审核列出每轮 `R<n>-review-part<k>.md` 与主 review 路径；`cancelled` 任务附 `cancel_reason` 与未关闭的 PR；子代理结论原样转述；**配置来源与快照（commit skill、merge mode/method）**；附主工作区 `git status` 证明未触碰；声明 `batches/<id>/` 元数据已保留。

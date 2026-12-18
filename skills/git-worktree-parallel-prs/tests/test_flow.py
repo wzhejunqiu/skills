@@ -138,6 +138,15 @@ print("unsupported gh call: " + " ".join(args), file=sys.stderr); sys.exit(1)
     def _init(self, batch="batch/test"):
         self._run("batch_init.py", "--repo", str(self.repo), "--batch", batch)
 
+    def _write_config(self, text):
+        root = (
+            self.home
+            / common.PARALLEL_HOME
+            / common.project_name_normalized(self.repo)
+        )
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "config.yaml").write_text(text, encoding="utf-8")
+
     def _add(self, batch="batch/test", task_id="T1", deps="", from_pr=0):
         args = [
             "task_add.py", "--repo", str(self.repo), "--batch", batch,
@@ -725,6 +734,81 @@ Part 1。
         self.assertIn("--merge", log[1])
         self.assertNotIn("--squash", log[1])
         self.assertIn("--delete-branch", log[1])
+
+    def test_batch_init_freezes_config_snapshot(self):
+        self._write_config(
+            "global:\n"
+            "  commit:\n"
+            "    skill:\n"
+            "      - storage-review\n"
+            "  merge:\n"
+            "    mode: auto\n"
+            "    method: merge\n"
+        )
+        self._init()
+        config = self._manifest()["batch"]["config"]
+        self.assertEqual(config["meta"]["source"], "parallel-root")
+        self.assertEqual(config["global"]["commit"]["skill"], ["storage-review"])
+        self.assertEqual(config["global"]["merge"]["mode"], "auto")
+        self.assertEqual(config["global"]["merge"]["method"], "merge")
+
+    def test_pr_merge_uses_snapshot_method_in_auto_mode(self):
+        self._write_config(
+            "global:\n  merge:\n    mode: auto\n    method: merge\n"
+        )
+        self._reviewed()
+        self._advance("batch/test", "integrating")
+        self._run("pr_merge.py", "--repo", str(self.repo), "--batch", "batch/test")
+        log = Path(self.env["FAKE_GH_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("--merge", log)
+        self.assertNotIn("--squash", log)
+
+    def test_ask_mode_ignores_snapshot_method(self):
+        self._write_config("global:\n  merge:\n    method: merge\n")
+        self._reviewed()
+        self._advance("batch/test", "integrating")
+        result = self._run(
+            "pr_merge.py", "--repo", str(self.repo), "--batch", "batch/test"
+        )
+        log = Path(self.env["FAKE_GH_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("--squash", log)
+        self.assertNotIn("--merge", log)
+        self.assertIn("mode=ask", result.stdout)
+        self.assertIn("不生效", result.stdout)
+
+    def test_cli_method_overrides_snapshot(self):
+        self._write_config(
+            "global:\n  merge:\n    mode: auto\n    method: merge\n"
+        )
+        self._reviewed()
+        self._advance("batch/test", "integrating")
+        self._run(
+            "pr_merge.py", "--repo", str(self.repo), "--batch", "batch/test",
+            "--method", "squash",
+        )
+        log = Path(self.env["FAKE_GH_LOG"]).read_text(encoding="utf-8")
+        self.assertIn("--squash", log)
+
+    def test_pr_merge_backfills_missing_snapshot(self):
+        self._reviewed()
+        path = self._manifest_path()
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["batch"].pop("config", None)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        self._advance("batch/test", "integrating")
+        self._run("pr_merge.py", "--repo", str(self.repo), "--batch", "batch/test")
+        self.assertEqual(self._task()["status"], "merged")
+        self.assertIn("config", self._manifest()["batch"])
+
+    def test_mode_auto_reports_direct_merge(self):
+        self._write_config("global:\n  merge:\n    mode: auto\n")
+        self._reviewed()
+        self._advance("batch/test", "integrating")
+        result = self._run(
+            "pr_merge.py", "--repo", str(self.repo), "--batch", "batch/test"
+        )
+        self.assertIn("mode=auto", result.stdout)
+        self.assertEqual(self._task()["status"], "merged")
 
     def test_legacy_layout_manifest_still_runs(self):
         self._init()

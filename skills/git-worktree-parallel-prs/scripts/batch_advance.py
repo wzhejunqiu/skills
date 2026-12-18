@@ -8,6 +8,7 @@ import argparse
 from common import (
     BATCH_PHASE_ORDER,
     add_anchor_args,
+    batch_config_lines,
     die,
     find_manifest_from_args,
     load_manifest,
@@ -103,6 +104,13 @@ def main() -> None:
                 print(f"  待审/待修: {', '.join(waiting)}")
             if blocking or waiting:
                 print("  提示：只有 approved 任务可合入；其余任务保持待审/修复，不随本阶段推进")
+            snapshot = m["batch"].get("config")
+            if snapshot:
+                print("→ 合入配置（manifest 快照）：")
+                for line in batch_config_lines(snapshot):
+                    print(f"  {line}")
+            else:
+                print("→ 合入配置：未固化；pr_merge 首次运行将按当前 config 补快照")
 
         elif target == "done":
             if not tasks:

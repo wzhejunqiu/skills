@@ -9,14 +9,17 @@ from pathlib import Path
 
 from common import (
     ROOT_REPO_ID,
+    batch_config_lines,
     batch_meta_dir,
     batch_meta_dir_ws,
     batch_meta_dir_ws_legacy,
+    capture_config_snapshot,
     current_branch,
     die,
     discover_repos,
     ensure_repo,
     ensure_workspace,
+    load_config_settings,
     normalize_base_name,
     parallel_root_ws,
     parse_repo_base_json,
@@ -61,6 +64,11 @@ def main() -> None:
         default="",
         help='JSON 数组：要纳入的 repo id 或 path（须为 discover 子集）；'
         "省略且 --workspace 时若仅发现一仓则自动选用；多仓时必填",
+    )
+    p.add_argument(
+        "--config",
+        default="",
+        help="显式 config.yaml 路径；默认读取 <平行根>/config.yaml 并固化快照",
     )
     args = p.parse_args()
 
@@ -176,6 +184,9 @@ def main() -> None:
                     f'python3 .../batch_status.py --workspace "{workspace}" --batch "{batch_id}"'
                 ],
             )
+    settings = load_config_settings(workspace, args.config)
+    config_snapshot = capture_config_snapshot(settings)
+
     parallel_root_ws(workspace).mkdir(parents=True, exist_ok=True)
     meta.mkdir(parents=True, exist_ok=True)
     (meta / "history").mkdir(parents=True, exist_ok=True)
@@ -189,6 +200,7 @@ def main() -> None:
             "base": stored_base,
             "phase": "init",
             "meta_dir": str(meta.resolve()),
+            "config": config_snapshot,
         },
         "tasks": [],
     }
@@ -200,6 +212,10 @@ def main() -> None:
     print(f"→ manifest: {mpath}")
     resolved_desc = ", ".join(f"{rid}={ref}" for rid, ref in resolved_by_repo.items())
     print(f"→ base (合入分支): {resolved_desc}")
+    print("→ 提交与合入配置（已固化到 manifest 快照）：")
+    for line in batch_config_lines(config_snapshot):
+        print(f"  {line}")
+    print("  （立项后修改 config.yaml 不影响本 batch；如需变更请新建 batch）")
     print("→ phase: init")
     print(
         "下一步：python3 .../task_add.py --workspace <ws> --batch <id> "

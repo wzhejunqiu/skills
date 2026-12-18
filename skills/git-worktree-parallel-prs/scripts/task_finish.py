@@ -9,10 +9,12 @@ from pathlib import Path
 from common import (
     add_anchor_args,
     archive_notes,
+    batch_config_lines,
     commits_ahead,
     default_base_for_repo,
     die,
     dirty_paths,
+    ensure_batch_config,
     existing_task_worktree,
     extract_finding_ids,
     field_value,
@@ -24,6 +26,7 @@ from common import (
     is_ancestor,
     load_manifest,
     manifest_lock,
+    manifest_workspace,
     normalize_base_name,
     require_task_status,
     resolve_base_ref,
@@ -48,6 +51,7 @@ def main() -> None:
         m = load_manifest(mpath)
         task = get_task(m, args.task)
         require_task_status(task, ("developing",))
+        snapshot = ensure_batch_config(m, mpath, manifest_workspace(m))
         repo, wt, head = existing_task_worktree(m, task)
         dirty = dirty_paths(wt)
         if dirty:
@@ -149,6 +153,9 @@ def main() -> None:
     print(f"→ task {task['id']} → done_dev (commits_ahead≈{ahead})")
     if from_cr:
         print(f"→ fix archived: {task['last_fix_path']}")
+    print("→ 配置（manifest 快照）：")
+    for line in batch_config_lines(snapshot):
+        print(f"  {line}")
     print("下一步：python3 .../task_publish.py --workspace|--repo ... --batch ... --task ...")
 
 

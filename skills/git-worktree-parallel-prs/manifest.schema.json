@@ -66,6 +66,66 @@
         "meta_dir": {
           "type": "string",
           "description": "batches/<id>/ 绝对路径（manifest + history）"
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["meta", "global"],
+          "description": "立项时从 config.yaml 固化的提交与合入要求；立项后只读快照",
+          "properties": {
+            "meta": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "source", "captured_at"],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "实际读取的 config.yaml 路径；默认值时为 ''"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": ["explicit", "parallel-root", "default"]
+                },
+                "captured_at": { "type": "string" }
+              }
+            },
+            "global": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["commit", "merge"],
+              "properties": {
+                "commit": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["skill"],
+                  "properties": {
+                    "skill": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "任务 worktree 内开发/修复提交前必须加载的提交信息规范 skill"
+                    }
+                  }
+                },
+                "merge": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["mode", "method"],
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": ["ask", "auto"],
+                      "description": "ask：合入前必须向用户确认；auto：授权主代理自行合入"
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": ["squash", "merge"],
+                      "description": "仅 mode=auto 时作为 pr_merge 缺省合入方式；mode=ask 时由主代理决定，CLI --method 可单次覆盖"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

@@ -7,7 +7,13 @@ import argparse
 import json
 from pathlib import Path
 
-from common import discover_repos, ensure_workspace
+from common import (
+    config_requirement_lines,
+    discover_repos,
+    ensure_workspace,
+    load_config_settings,
+    parallel_root_ws,
+)
 
 
 def main() -> None:
@@ -16,6 +22,11 @@ def main() -> None:
         "--workspace",
         required=True,
         help="工作区根绝对路径（会话给定的当前工作目录）",
+    )
+    p.add_argument(
+        "--config",
+        default="",
+        help="显式 config.yaml 路径；默认读取 <平行根>/config.yaml",
     )
     p.add_argument(
         "--json",
@@ -32,6 +43,14 @@ def main() -> None:
         return
 
     print(f"workspace: {ws}")
+    print(f"parallel_root: {parallel_root_ws(ws)}")
+    settings = load_config_settings(ws, args.config)
+    print(f"config: {settings['path'] or '(none)'}")
+    print(f"source: {settings['source']}")
+    print("config requirements:")
+    for line in config_requirement_lines(settings):
+        print(f"  {line}")
+
     if not repos:
         print("repos: (none)")
         print("提示：根与一级子目录均未发现 git toplevel")

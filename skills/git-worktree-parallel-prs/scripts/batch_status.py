@@ -7,6 +7,7 @@ import argparse
 
 from common import (
     add_anchor_args,
+    batch_config_lines,
     find_manifest_from_args,
     is_v2,
     load_manifest,
@@ -40,6 +41,16 @@ def main() -> None:
     print(f"meta:     {batch.get('meta_dir')}")
     print(f"base:     {batch.get('base')}")
     print(f"phase:    {batch.get('phase')}")
+    snapshot = batch.get("config")
+    if snapshot:
+        print("config:   (manifest 快照)")
+        for line in batch_config_lines(snapshot):
+            print(f"          {line}")
+    else:
+        print(
+            "config:   (未固化；首次 task_start/task_finish/pr_merge "
+            "将按当前 config 补快照)"
+        )
     print()
     print("tasks:")
     print(

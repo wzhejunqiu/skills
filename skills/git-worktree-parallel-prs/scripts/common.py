@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -1190,3 +1191,539 @@ def select_repos_from_discover(
     if not selected:
         die("--repos 解析后为空")
     return selected
+
+
+CONFIG_FILE_NAMES = ("config.yaml", "config.yml")
+MERGE_MODES = ("ask", "auto")
+MERGE_METHODS = ("squash", "merge")
+CONFIG_TOP_LEVEL_KEYS = ("global",)
+CONFIG_GLOBAL_KEYS = ("commit", "merge")
+CONFIG_COMMIT_KEYS = ("skill", "skills")
+CONFIG_MERGE_KEYS = ("mode", "method")
+
+
+def _yaml_scalar(raw: str) -> Any:
+    text = raw.strip()
+    if not text:
+        return ""
+    if text[0] in "[{":
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        if text[0] == "'":
+            return text[1:-1].replace("''", "'")
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text[1:-1]
+    low = text.lower()
+    if low in ("true", "yes", "on"):
+        return True
+    if low in ("false", "no", "off"):
+        return False
+    if low in ("null", "~"):
+        return None
+    if re.fullmatch(r"[-+]?\d+", text):
+        return int(text)
+    if re.fullmatch(r"[-+]?\d+\.\d+", text):
+        return float(text)
+    return text
+
+
+def _yaml_strip_comment(line: str) -> str:
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i].rstrip()
+    return line.rstrip()
+
+
+def _yaml_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def parse_config_yaml(text: str) -> Dict[str, Any]:
+    """Parse the small YAML subset used by config.yaml (maps, lists, block scalars)."""
+    lines = text.splitlines()
+
+    def next_content(i: int) -> int:
+        while i < len(lines):
+            stripped = _yaml_strip_comment(lines[i]).strip()
+            if stripped:
+                return i
+            i += 1
+        return i
+
+    def parse_block(i: int, indent: int) -> Tuple[Any, int]:
+        i = next_content(i)
+        if i >= len(lines):
+            return {}, i
+        line = _yaml_strip_comment(lines[i])
+        cur = _yaml_indent(line)
+        if cur != indent:
+            return {}, i
+        if line.strip().startswith("- "):
+            return parse_list(i, cur)
+        return parse_map(i, cur)
+
+    def parse_block_scalar(i: int, indent: int, style: str) -> Tuple[str, int]:
+        i += 1
+        collected: List[str] = []
+        base: Optional[int] = None
+        while i < len(lines):
+            raw = lines[i]
+            if not raw.strip():
+                collected.append("")
+                i += 1
+                continue
+            ind = _yaml_indent(raw)
+            if ind <= indent:
+                break
+            if base is None:
+                base = ind
+            collected.append(raw[base:] if len(raw) >= base else "")
+            i += 1
+        while collected and not collected[-1].strip():
+            collected.pop()
+        if style.startswith(">"):
+            value = " ".join(part.strip() for part in collected if part.strip())
+        else:
+            value = "\n".join(collected)
+        if not style.endswith("-"):
+            value += "\n"
+        return value, i
+
+    def parse_map(i: int, indent: int) -> Tuple[Dict[str, Any], int]:
+        result: Dict[str, Any] = {}
+        while True:
+            i = next_content(i)
+            if i >= len(lines):
+                break
+            line = _yaml_strip_comment(lines[i])
+            ind = _yaml_indent(line)
+            if ind < indent:
+                break
+            if ind > indent:
+                die(f"config.yaml 缩进不合法: {lines[i]!r}")
+            content = line.strip()
+            if content.startswith("- "):
+                break
+            m = re.match(r"^([^:\s][^:]*):(?:\s*(.*))?$", content)
+            if not m:
+                die(f"config.yaml 行格式不合法: {lines[i]!r}")
+            key = m.group(1).strip()
+            value = (m.group(2) or "").strip()
+            if value in ("|", "|-", "|+", ">", ">-", ">+"):
+                parsed, i = parse_block_scalar(i, indent, value)
+                result[key] = parsed
+                continue
+            if value:
+                result[key] = _yaml_scalar(value)
+                i += 1
+                continue
+            nxt = next_content(i + 1)
+            if nxt < len(lines) and _yaml_indent(_yaml_strip_comment(lines[nxt])) > indent:
+                parsed, i = parse_block(nxt, _yaml_indent(_yaml_strip_comment(lines[nxt])))
+                result[key] = parsed
+                continue
+            result[key] = {}
+            i += 1
+        return result, i
+
+    def parse_list(i: int, indent: int) -> Tuple[List[Any], int]:
+        result: List[Any] = []
+        while True:
+            i = next_content(i)
+            if i >= len(lines):
+                break
+            line = _yaml_strip_comment(lines[i])
+            ind = _yaml_indent(line)
+            if ind != indent or not line.strip().startswith("- "):
+                break
+            content = line.strip()[2:].strip()
+            if not content:
+                nxt = next_content(i + 1)
+                if nxt < len(lines) and _yaml_indent(_yaml_strip_comment(lines[nxt])) > indent:
+                    parsed, i = parse_block(nxt, _yaml_indent(_yaml_strip_comment(lines[nxt])))
+                    result.append(parsed)
+                    continue
+                result.append("")
+                i += 1
+                continue
+            result.append(_yaml_scalar(content))
+            i += 1
+        return result, i
+
+    data, _ = parse_block(0, 0)
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        die("config.yaml 顶层必须是映射（key: value）")
+    return data
+
+
+def config_candidates(root: Path) -> List[Path]:
+    return [Path(root) / name for name in CONFIG_FILE_NAMES]
+
+
+def find_config_file(
+    workspace: Path,
+    explicit: str = "",
+    root: Optional[Path] = None,
+) -> Optional[Path]:
+    raw = (explicit or "").strip()
+    if raw:
+        path = Path(raw).expanduser().resolve()
+        if not path.is_file():
+            die(f"配置不存在: {path}")
+        return path
+    base = Path(root) if root is not None else parallel_root_ws(workspace)
+    for candidate in config_candidates(base):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def manifest_workspace(manifest: Dict[str, Any]) -> Path:
+    """Workspace (v2) or repo (v1) used to locate per-project config."""
+    if is_v2(manifest):
+        return ensure_workspace(Path(manifest["workspace"]))
+    return ensure_repo(Path(manifest["repo"]))
+
+
+def manifest_config_root(manifest: Dict[str, Any]) -> Path:
+    """Parallel root that owns config.yaml for this manifest."""
+    if is_v2(manifest):
+        return parallel_root_ws(ensure_workspace(Path(manifest["workspace"])))
+    return parallel_root(ensure_repo(Path(manifest["repo"])))
+
+
+def _parse_commit_skills(value: Any, label: str) -> List[str]:
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, list):
+        skills: List[str] = []
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                die(f"{label} 列表元素必须是非空字符串")
+            skills.append(item.strip())
+        return skills
+    if value:
+        die(f"{label} 必须是字符串或字符串数组")
+    return []
+
+
+def _config_error_keys(path: Optional[Path], scope: str, keys: List[str]) -> None:
+    if scope == "global":
+        allowed = "global 只支持 commit/merge"
+    else:
+        allowed = f"{scope} 只支持 " + "/".join(
+            CONFIG_COMMIT_KEYS if scope == "global.commit" else CONFIG_MERGE_KEYS
+        )
+    die(
+        f"config.yaml 的 {scope} 含不支持的字段: {', '.join(keys)}",
+        next_cmds=[
+            f"修改 {path or 'config.yaml'}：{allowed}",
+            "参考本 skill 的 config.example.yaml",
+        ],
+    )
+
+
+def load_config_settings(
+    workspace: Path,
+    explicit: str = "",
+    root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Read global commit and merge settings from <parallel-root>/config.yaml."""
+    explicit_raw = (explicit or "").strip()
+    path = find_config_file(workspace, explicit, root)
+    if explicit_raw:
+        source = "explicit"
+    elif path is not None:
+        source = "parallel-root"
+    else:
+        source = "default"
+    raw: Dict[str, Any] = {}
+    if path is not None:
+        try:
+            raw = parse_config_yaml(path.read_text(encoding="utf-8"))
+        except OSError as e:
+            die(f"无法读取配置: {path}: {e}")
+
+    unknown_top = sorted(set(raw) - set(CONFIG_TOP_LEVEL_KEYS))
+    if unknown_top:
+        next_cmds = [
+            "本 skill 的 config.yaml 只支持 global 层级（与 local-worktree-orchestrator 不同）",
+            "参考本 skill 的 config.example.yaml",
+        ]
+        if "deliver" in unknown_top:
+            next_cmds.insert(
+                0,
+                "deliver.commit.mode 已迁移为 global.merge.method（squash|merge）",
+            )
+        die(
+            f"config.yaml 含不支持的顶层字段: {', '.join(unknown_top)}",
+            next_cmds=next_cmds,
+        )
+
+    global_cfg = raw.get("global") or {}
+    if not isinstance(global_cfg, dict):
+        die(f"config.yaml 的 global 必须是映射: {path}")
+    unknown_global = sorted(set(global_cfg) - set(CONFIG_GLOBAL_KEYS))
+    if unknown_global:
+        _config_error_keys(path, "global", unknown_global)
+
+    commit_cfg = global_cfg.get("commit") or {}
+    if not isinstance(commit_cfg, dict):
+        die(f"config.yaml 的 global.commit 必须是映射: {path}")
+    if "prompt" in commit_cfg:
+        die(
+            "global.commit.prompt 不受支持，请改用 global.commit.skill",
+            next_cmds=["删除 global.commit.prompt，改用 global.commit.skill 指定提交信息规范"],
+        )
+    unknown_commit = sorted(set(commit_cfg) - set(CONFIG_COMMIT_KEYS))
+    if unknown_commit:
+        _config_error_keys(path, "global.commit", unknown_commit)
+    commit_skills = _parse_commit_skills(
+        commit_cfg.get("skill", commit_cfg.get("skills")),
+        "global.commit.skill",
+    )
+
+    merge_cfg = global_cfg.get("merge") or {}
+    if not isinstance(merge_cfg, dict):
+        die(f"config.yaml 的 global.merge 必须是映射: {path}")
+    unknown_merge = sorted(set(merge_cfg) - set(CONFIG_MERGE_KEYS))
+    if unknown_merge:
+        _config_error_keys(path, "global.merge", unknown_merge)
+
+    mode = str(merge_cfg.get("mode") if merge_cfg.get("mode") is not None else "ask")
+    mode = mode.strip().lower()
+    if mode not in MERGE_MODES:
+        die(
+            f"非法 global.merge.mode={mode!r}（应为 {'/'.join(MERGE_MODES)}）",
+            next_cmds=[f"修改 {path or 'config.yaml'} 中的 global.merge.mode"],
+        )
+
+    method = str(
+        merge_cfg.get("method") if merge_cfg.get("method") is not None else "squash"
+    )
+    method = method.strip().lower()
+    if method == "rebase":
+        die(
+            "global.merge.method 不支持 rebase；配置只允许 squash|merge",
+            next_cmds=["rebase 仅可通过 pr_merge --method 单次使用"],
+        )
+    if method not in MERGE_METHODS:
+        die(
+            f"非法 global.merge.method={method!r}（应为 {'/'.join(MERGE_METHODS)}）",
+            next_cmds=[f"修改 {path or 'config.yaml'} 中的 global.merge.method"],
+        )
+
+    return {
+        "path": str(path) if path is not None else "",
+        "source": source,
+        "commit_skills": commit_skills,
+        "merge_mode": mode,
+        "merge_method": method,
+        "raw": {"global": global_cfg},
+    }
+
+
+def _utc_now_iso() -> str:
+    return (
+        datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def capture_config_snapshot(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Freeze config.yaml requirements into a manifest snapshot (global only)."""
+    return {
+        "meta": {
+            "path": settings.get("path", ""),
+            "source": settings.get("source", "default"),
+            "captured_at": _utc_now_iso(),
+        },
+        "global": {
+            "commit": {
+                "skill": list(settings.get("commit_skills") or []),
+            },
+            "merge": {
+                "mode": settings.get("merge_mode", "ask"),
+                "method": settings.get("merge_method", "squash"),
+            },
+        },
+    }
+
+
+def snapshot_meta(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    meta = snapshot.get("meta") if isinstance(snapshot, dict) else None
+    return meta if isinstance(meta, dict) else {}
+
+
+def snapshot_commit_skills(snapshot: Dict[str, Any]) -> List[str]:
+    try:
+        value = snapshot["global"]["commit"]["skill"]
+    except (KeyError, TypeError):
+        return []
+    return _parse_commit_skills(value, "配置快照 global.commit.skill")
+
+
+def snapshot_merge_mode(snapshot: Dict[str, Any]) -> str:
+    try:
+        mode = str(snapshot["global"]["merge"]["mode"] or "ask").strip().lower()
+    except (KeyError, TypeError):
+        return "ask"
+    return mode
+
+
+def snapshot_merge_method(snapshot: Dict[str, Any]) -> str:
+    try:
+        method = str(snapshot["global"]["merge"]["method"] or "squash").strip().lower()
+    except (KeyError, TypeError):
+        return "squash"
+    return method
+
+
+def validate_config_snapshot(snapshot: Any, label: str = "配置快照") -> None:
+    if not isinstance(snapshot, dict):
+        die(f"{label} 必须是映射对象")
+    try:
+        commit = snapshot["global"]["commit"]
+        merge = snapshot["global"]["merge"]
+    except (KeyError, TypeError):
+        die(f"{label} 缺少 global.commit 或 global.merge")
+    if not isinstance(commit, dict) or not isinstance(merge, dict):
+        die(f"{label} 的 global.commit / global.merge 必须是映射")
+    if "skill" not in commit:
+        die(f"{label} 缺少 global.commit.skill")
+    if "mode" not in merge:
+        die(f"{label} 缺少 global.merge.mode")
+    if "method" not in merge:
+        die(f"{label} 缺少 global.merge.method")
+    _parse_commit_skills(commit.get("skill"), f"{label} global.commit.skill")
+    mode = str(merge.get("mode") or "ask").strip().lower()
+    if mode not in MERGE_MODES:
+        die(
+            f"{label} 的 global.merge.mode={mode!r} 非法"
+            f"（应为 {'/'.join(MERGE_MODES)}）"
+        )
+    method = str(merge.get("method") or "squash").strip().lower()
+    if method not in MERGE_METHODS:
+        die(
+            f"{label} 的 global.merge.method={method!r} 非法"
+            f"（应为 {'/'.join(MERGE_METHODS)}）"
+        )
+
+
+def ensure_batch_config(
+    manifest: Dict[str, Any],
+    manifest_path: Path,
+    workspace: Path,
+    explicit: str = "",
+    persist: bool = True,
+) -> Dict[str, Any]:
+    """Return the frozen config snapshot, migrating old manifests once."""
+    batch = manifest.setdefault("batch", {})
+    snapshot = batch.get("config")
+    if snapshot:
+        validate_config_snapshot(snapshot)
+        return snapshot
+
+    settings = load_config_settings(
+        workspace,
+        explicit,
+        root=manifest_config_root(manifest),
+    )
+    snapshot = capture_config_snapshot(settings)
+    batch["config"] = snapshot
+    if persist:
+        save_manifest(manifest_path, manifest)
+        print("→ manifest 缺少配置快照，已按当前 config 固化；此后本 batch 以快照为准")
+    return snapshot
+
+
+def _config_requirement_lines(
+    path: str,
+    source: str,
+    captured_at: str,
+    commit_skills: List[str],
+    merge_mode: str,
+    merge_method: str,
+) -> List[str]:
+    lines = [f"配置文件: {path or '(未配置，使用默认值)'}"]
+    lines.append(f"配置来源: {source or 'default'}")
+    if captured_at:
+        lines.append(f"固化时间: {captured_at}")
+    if commit_skills:
+        lines.append(
+            "global.commit.skill: "
+            + ", ".join(commit_skills)
+            + "（任务 worktree 内开发/修复提交信息须遵循）"
+        )
+    else:
+        lines.append("global.commit.skill: (未配置)")
+    lines.append(f"global.merge.mode: {merge_mode}")
+    if merge_mode == "auto":
+        lines.append(
+            f"global.merge.method: {merge_method}（mode=auto 时的 pr_merge 缺省值）"
+        )
+    else:
+        lines.append(
+            f"global.merge.method: {merge_method}（mode=ask 时不生效，由主代理决定）"
+        )
+    if commit_skills:
+        lines.append("写入任务 worktree 提交前加载并遵循对应 skill")
+    if merge_mode == "auto":
+        lines.append(
+            "mode=auto：审核通过后主代理可直接 pr_merge，不必逐次向用户确认；"
+            "仍须汇报 PR、改动摘要与 checks"
+        )
+        lines.append(
+            f"method={merge_method}：pr_merge 缺省使用 gh pr merge --{merge_method}"
+            "（可用 --method 单次覆盖）"
+        )
+    else:
+        lines.append(
+            "mode=ask：合入前必须向用户确认 PR、改动摘要与 checks；"
+            "合入方式由主代理按改动自行决定"
+        )
+        lines.append(
+            "method：ask 模式下配置不生效；pr_merge 未传 --method 时沿用上次尝试或回退 squash"
+        )
+    return lines
+
+
+def config_requirement_lines(settings: Dict[str, Any]) -> List[str]:
+    """Human/agent-readable commit and merge requirements from config.yaml."""
+    return _config_requirement_lines(
+        settings.get("path", ""),
+        settings.get("source", "default"),
+        "",
+        list(settings.get("commit_skills") or []),
+        str(settings.get("merge_mode") or "ask"),
+        str(settings.get("merge_method") or "squash"),
+    )
+
+
+def batch_config_lines(snapshot: Dict[str, Any]) -> List[str]:
+    """Human/agent-readable frozen requirements from manifest.batch.config."""
+    meta = snapshot_meta(snapshot)
+    return _config_requirement_lines(
+        str(meta.get("path") or ""),
+        str(meta.get("source") or "default"),
+        str(meta.get("captured_at") or ""),
+        snapshot_commit_skills(snapshot),
+        snapshot_merge_mode(snapshot),
+        snapshot_merge_method(snapshot),
+    )

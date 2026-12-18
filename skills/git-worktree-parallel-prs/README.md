@@ -12,7 +12,8 @@ Agent 执行以 [SKILL.md](SKILL.md) 与 `scripts/` 为准；本文给人快速�
 - 各建独立 **git worktree**（落在 `~/.parallel-pr-worktree/<ws>/repos/<repo_id>/…`）
 - **主代理独占** `scripts/*.py`；**子代理**执行勘察/立项方案/开发/审核/修复等并汇报
 - **依赖窗口 + 统一开发/发布/审核**：同一 batch 按 `depends_on` 划分窗口；本轮可开发任务全部完成开发与 PR 发布（`published`）后统一审核，禁止开发一个任务就审一个。依赖未满足的任务属于下一窗口，不阻塞本轮
-- 审核通过并经用户确认后，由主代理执行 **`pr_merge.py`**（内部 `gh pr merge`，按任务仓）；合入解锁的任务进入下一轮窗口
+- 审核通过并经用户确认后，由主代理执行 **`pr_merge.py`**（内部 `gh pr merge`，按任务仓）；`mode=ask` 时由主代理按改动决定合入方式，`mode=auto` 时无需逐次确认且缺省 method 取快照。合入解锁的任务进入下一轮窗口
+- **项目配置**（可选）：`<平行根>/config.yaml` 的 `global.commit.skill` 与 `global.merge.mode/method` 在立项时固化为 `manifest.batch.config` 快照
 
 与 Local 版（local-worktree-orchestrator）的差异见 [reference.md](reference.md) 的 Workspace umbrella / 合入说明：本 skill 走 GitHub 发布与远端 PR 合入（`gh pr merge`），Local 版用 `batch_integrate`/`batch_deliver` 本地合并；本 skill 的 `depends_on` 不闸 `task_start` 且支持同仓 stacked 起点，Local 版在 `task_start` 就做依赖闸。两边都按依赖划分统一审核窗口（本地：`done_dev`；PR：`published`），依赖未满足的任务都不阻塞本轮。通用 Review/Fix、HEAD 闸门、update/cancel 和 cleanup 契约一致。
 
@@ -58,6 +59,7 @@ flowchart TD
 
 ```text
 $HOME/.parallel-pr-worktree/<workspace-name>-<path-hash>/
+├── config.yaml                          # 项目级配置（立项时固化为 manifest 快照）
 ├── batches/<batch-id>-<hash>/
 │   ├── manifest.json
 │   ├── manifest.lock
@@ -67,6 +69,21 @@ $HOME/.parallel-pr-worktree/<workspace-name>-<path-hash>/
 
 平行根与 batch 目录都带 hash：不同路径（`/a/b-c` vs `/a/b/c`）、不同 batch id（`batch/a-b` vs `batch/a/b`）不会撞目录。旧的无 hash 布局仍可读可跑，其 worktree/history 留在原平行根下。
 
+## 4.1 项目配置（config.yaml）
+
+每个 workspace 在平行根有独立 `config.yaml`（可选，示例见 [config.example.yaml](config.example.yaml)），只支持 `global` 层级：
+
+```yaml
+global:
+  commit:
+    skill: storage-review   # 可选：任务 worktree 提交前须加载的提交信息规范
+  merge:
+    mode: ask               # ask：合入前向用户确认（默认）；auto：授权主代理自行合入
+    method: squash          # squash | merge：仅 mode=auto 时作为 pr_merge 缺省
+```
+
+`batch_init` 读取并固化到 `manifest.batch.config` 快照，立项后以快照为准；旧 manifest 首次 `task_start`/`task_finish`/`pr_merge` 会自动补快照。读取顺序：`--config` > `<平行根>/config.yaml` > `config.yml` > 默认值。`mode=auto` 仅免除逐次确认，不跳过审核、依赖与状态机；`method` 仅在 `mode=auto` 时作为缺省，`mode=ask` 时由主代理按改动决定并通过 `pr_merge --method` 传入；非 `global` 字段（如 `deliver`）会报错。
+
 ## 5. 常用命令
 
 `<anchor>` 为 `--workspace <ws>` 或 `--repo <path>`（二选一）；所有脚本调用都必须带 `<anchor>` 与 `--batch <id>`。
@@ -74,8 +91,10 @@ $HOME/.parallel-pr-worktree/<workspace-name>-<path-hash>/
 ```bash
 SCRIPTS=<本 skill>/scripts
 python3 $SCRIPTS/workspace_discover.py --workspace <ws>
+# 需要显式配置文件时：--config <path>
 python3 $SCRIPTS/batch_init.py --workspace <ws> --batch batch/foo --repos '["api","web"]'
 # 合入分支默认各仓当前分支，不要求是主干；可 --base 统一指定或 --repo-base 逐仓指定
+# 项目配置默认读 <平行根>/config.yaml；显式指定：--config <path>
 python3 $SCRIPTS/task_add.py --workspace <ws> --batch batch/foo --id T1 --repo-id api \
   --title "..." --scope '["src"]' --acceptance '["..."]'
 python3 $SCRIPTS/task_add.py --workspace <ws> --batch batch/foo --id T2 --repo-id api \
@@ -111,6 +130,7 @@ rebase/reset/换基改写历史后：`task_update --base <新 base>`（如需；
 未开始任务改定义：`python3 $SCRIPTS/task_update.py <anchor> --batch batch/foo --task T1 --title/--scope/--acceptance/--depends-on/--base`；已开始任务仅可改 base，且 approved/blocked 改 base 会作废批准。
 放弃任务：`python3 $SCRIPTS/task_cancel.py <anchor> --batch batch/foo --task T1 --reason "..."`（标记 `cancelled`，不自动关闭 PR）。
 合入重试：`pr_merge --continue` 缺省沿用上次 `--method`/`--delete-branch`。
+合入：`python3 $SCRIPTS/pr_merge.py <anchor> --batch <id>`。`mode=ask` 时先向用户确认，并由主代理按改动选择 `--method`；`mode=auto` 可直接执行，省略 `--method` 时取快照 `global.merge.method`。
 
 ## 6. 测试
 
