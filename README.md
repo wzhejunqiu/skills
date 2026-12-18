@@ -69,6 +69,7 @@ npx skills add ./skills   # 本地克隆目录
 ├── README_en.md
 ├── LICENSE
 ├── .gitignore
+├── .github/          # CONTRIBUTING, CoC, SECURITY, Issue/PR templates
 └── skills/
     ├── local-worktree-orchestrator/
     │   ├── SKILL.md
@@ -105,6 +106,8 @@ npx skills add ./skills   # 本地克隆目录
 3. Agent 会读取对应 `SKILL.md` 并按流程执行。
 
 ## 开发 / 贡献
+
+详见 [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)。行为准则见 [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md)；安全披露见 [SECURITY.md](.github/SECURITY.md)。
 
 - 新增 skill：在 `skills/<skill-name>/SKILL.md` 下创建，`name` 与目录名一致（小写、连字符）。
 - 改完后可用本地路径自检发现：

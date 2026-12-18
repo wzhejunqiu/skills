@@ -69,6 +69,7 @@ Inside each skill directory:
 ├── README_en.md
 ├── LICENSE
 ├── .gitignore
+├── .github/          # CONTRIBUTING, CoC, SECURITY, Issue/PR templates
 └── skills/
     ├── local-worktree-orchestrator/
     │   ├── SKILL.md
@@ -105,6 +106,9 @@ See each skill’s `reference.md` / `README.md` for environment details and trou
 3. The agent reads the corresponding `SKILL.md` and follows the workflow.
 
 ## Contributing
+
+See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md). Also:
+[Code of Conduct](.github/CODE_OF_CONDUCT.md) · [Security policy](.github/SECURITY.md).
 
 - Add a skill under `skills/<skill-name>/SKILL.md`; keep `name` identical to the directory (lowercase, hyphens).
 - Verify discovery locally:

@@ -1,0 +1,29 @@
+name: 使用提问
+description: 询问如何安装或使用本仓库中的 skill。
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: dropdown
+    id: skill
+    attributes:
+      label: 相关 skill
+      options:
+        - local-worktree-orchestrator
+        - git-worktree-parallel-prs
+        - project-document
+        - 安装 / npx skills add
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: 问题
+      description: 你想做什么，卡在哪一步？
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: 已尝试过的做法
+      placeholder: 跑过的命令、读过的文档、报错信息等。

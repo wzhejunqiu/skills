@@ -1,0 +1,52 @@
+name: Skill 请求 / 增强
+description: 提议新 skill，或改进现有 skill。
+title: "[Skill]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 请求类型
+      options:
+        - 新 skill
+        - 增强现有 skill
+        - 文档改进
+      default: 0
+    validations:
+      required: true
+  - type: input
+    id: skill_name
+    attributes:
+      label: Skill 名称
+      description: 已有目录名，或提议的 `skills/<name>/` 短名。
+      placeholder: local-worktree-orchestrator
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题 / 动机
+      description: 今天缺什么、或哪段流程特别痛？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 方案设想
+      description: 这个 skill 应该做什么？Agent 何时加载它？
+      placeholder: |
+        做什么：...
+        何时用：...
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收想法
+      description: 怎样算做完了？
+      placeholder: |
+        - ...
+        - ...
+  - type: textarea
+    id: extras
+    attributes:
+      label: 补充信息
+      description: 相关 Issue、示例或链接。

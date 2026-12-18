@@ -1,0 +1,60 @@
+name: Bug 反馈
+description: 报告既有 skill 或本仓库的问题。
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: skill
+    attributes:
+      label: 涉及的 skill
+      description: 若是文档或仓库本身的问题，请选「仓库 / 文档」。
+      options:
+        - local-worktree-orchestrator
+        - git-worktree-parallel-prs
+        - project-document
+        - 仓库 / 文档
+        - 其他 / 不确定
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 出了什么问题？
+      placeholder: 简洁清楚地概括这个 Bug。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 别人能跟着走的最小步骤。
+      placeholder: |
+        1. npx skills add wzhejunqiu/skills --skill ...
+        2. 让 Agent ...
+        3. 观察到 ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: Agent（Cursor / Claude Code / …）、操作系统、相关的 Node.js 版本等。
+      placeholder: macOS 上的 Cursor，Node 22.x
+  - type: textarea
+    id: extras
+    attributes:
+      label: 补充信息
+      description: 日志、截图、commit SHA 或相关链接。

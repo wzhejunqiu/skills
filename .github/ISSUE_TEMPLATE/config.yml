@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞
+    url: https://github.com/wzhejunqiu/skills/security/advisories/new
+    about: 请通过 GitHub Security Advisories 私下报告安全问题。
+  - name: 文档（中文）
+    url: https://github.com/wzhejunqiu/skills/blob/main/README.md
+    about: 中文 README — 安装方式与 skill 一览。
+  - name: 文档（English）
+    url: https://github.com/wzhejunqiu/skills/blob/main/README_en.md
+    about: English README — install and skill overview.
