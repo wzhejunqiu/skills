@@ -1,3 +1,5 @@
+<p align="center"><a href="README.md">中文</a> · <a href="README_en.md">English</a></p>
+
 # wzhejunqiu/skills
 
 一组可复用的 [Agent Skills](https://agentskills.io)，面向 Cursor / Claude Code / Codex 等支持 Agent Skills 的编码助手。
@@ -64,6 +66,7 @@ npx skills add ./skills   # 本地克隆目录
 ```
 .
 ├── README.md
+├── README_en.md
 ├── LICENSE
 ├── .gitignore
 └── skills/
