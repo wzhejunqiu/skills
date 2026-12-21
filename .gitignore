@@ -34,6 +34,7 @@ htmlcov/
 tmp/
 temp/
 .skills-tmp/
+.zhanlu/
 
 # OS / misc
 Thumbs.db
