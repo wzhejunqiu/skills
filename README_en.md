@@ -58,6 +58,7 @@ Inside each skill directory:
 
 - `SKILL.md` — instructions for the agent (required reading)
 - `README.md` — human-oriented quick start (some skills)
+- `LICENSE` — license for that skill (MITNC-1.0)
 - `scripts/` — orchestration scripts (worktree skills)
 - `references/` — on-demand detail (for `project-document`)
 
@@ -73,14 +74,17 @@ Inside each skill directory:
 └── skills/
     ├── local-worktree-orchestrator/
     │   ├── SKILL.md
+    │   ├── LICENSE
     │   ├── scripts/
     │   └── ...
     ├── git-worktree-parallel-prs/
     │   ├── SKILL.md
+    │   ├── LICENSE
     │   ├── scripts/
     │   └── ...
     └── project-document/
         ├── SKILL.md
+        ├── LICENSE
         └── references/
 ```
 
@@ -121,4 +125,6 @@ See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md). Also:
 
 ## License
 
-[MIT](LICENSE)
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE): MIT-style permissive terms for everyone except Anthropic, PBC and its affiliates, against which all rights are reserved.
+
+See <https://github.com/the-shop/mitnc> for the license definition. Each skill directory ships an identical `LICENSE` copy.

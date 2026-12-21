@@ -58,6 +58,7 @@ npx skills add ./skills   # 本地克隆目录
 
 - `SKILL.md` — Agent 执行说明（必读）
 - `README.md` — 给人看的上手说明（部分 skill 有）
+- `LICENSE` — 该 skill 的协议（MITNC-1.0）
 - `scripts/` — 编排脚本（worktree 相关 skill）
 - `references/` — 按需加载的细则（`project-document`）
 
@@ -73,14 +74,17 @@ npx skills add ./skills   # 本地克隆目录
 └── skills/
     ├── local-worktree-orchestrator/
     │   ├── SKILL.md
+    │   ├── LICENSE
     │   ├── scripts/
     │   └── ...
     ├── git-worktree-parallel-prs/
     │   ├── SKILL.md
+    │   ├── LICENSE
     │   ├── scripts/
     │   └── ...
     └── project-document/
         ├── SKILL.md
+        ├── LICENSE
         └── references/
 ```
 
@@ -120,4 +124,6 @@ npx skills add ./skills   # 本地克隆目录
 
 ## License
 
-[MIT](LICENSE)
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)：对除 Anthropic, PBC 及其关联方以外的任何人，按 MIT 式的宽松条款授权；对 Anthropic 及其关联方保留一切权利。
+
+协议定义见 <https://github.com/the-shop/mitnc>。每个 skill 目录内的 `LICENSE` 为同一协议副本。
