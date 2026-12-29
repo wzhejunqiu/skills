@@ -11,6 +11,7 @@ body:
         - local-worktree-orchestrator
         - git-worktree-parallel-prs
         - project-document
+        - llm-writing
         - 安装 / npx skills add
         - 其他
     validations:

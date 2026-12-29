@@ -21,11 +21,13 @@ npx skills add wzhejunqiu/skills --list
 npx skills add wzhejunqiu/skills --skill local-worktree-orchestrator
 npx skills add wzhejunqiu/skills --skill git-worktree-parallel-prs
 npx skills add wzhejunqiu/skills --skill project-document
+npx skills add wzhejunqiu/skills --skill llm-writing
 
 # Install multiple at once
 npx skills add wzhejunqiu/skills \
   --skill local-worktree-orchestrator \
-  --skill project-document
+  --skill project-document \
+  --skill llm-writing
 
 # Install globally (available in every project)
 npx skills add wzhejunqiu/skills -g --skill local-worktree-orchestrator
@@ -53,6 +55,7 @@ After install, each skill lands under `.agents/skills/<name>/` (or the agent dir
 | [local-worktree-orchestrator](skills/local-worktree-orchestrator/) | Local git worktree + manifest state-machine orchestration; linear cherry-pick integration; no GitHub/`gh` dependency |
 | [git-worktree-parallel-prs](skills/git-worktree-parallel-prs/) | Same orchestration model, aimed at GitHub PRs: publish, review, `gh pr merge` |
 | [project-document](skills/project-document/) | Write six requirement docs to a fixed template (research, threat model, HLD/LLD, delivery plan, test cases) |
+| [llm-writing](skills/llm-writing/) | Style rules for LLM-written Chinese prose: ban AI-flavored phrasing, fix literal translations, unify terminology |
 
 Inside each skill directory:
 
@@ -60,7 +63,7 @@ Inside each skill directory:
 - `README.md` — human-oriented quick start (some skills)
 - `LICENSE` — license for that skill (MITNC-1.0)
 - `scripts/` — orchestration scripts (worktree skills)
-- `references/` — on-demand detail (for `project-document`)
+- `references/` — on-demand detail (for `project-document`, `llm-writing`)
 
 ## Repository Layout
 
@@ -82,7 +85,11 @@ Inside each skill directory:
     │   ├── LICENSE
     │   ├── scripts/
     │   └── ...
-    └── project-document/
+    ├── project-document/
+    │   ├── SKILL.md
+    │   ├── LICENSE
+    │   └── references/
+    └── llm-writing/
         ├── SKILL.md
         ├── LICENSE
         └── references/
@@ -97,6 +104,7 @@ Follows the [Agent Skills](https://agentskills.io) convention: skills live under
 | `local-worktree-orchestrator` | Python 3, `git` |
 | `git-worktree-parallel-prs` | Python 3, `git`, [GitHub CLI `gh`](https://cli.github.com/) (authenticated) |
 | `project-document` | None (documentation conventions only) |
+| `llm-writing` | None (writing conventions only) |
 
 See each skill’s `reference.md` / `README.md` for environment details and troubleshooting.
 
@@ -107,6 +115,7 @@ See each skill’s `reference.md` / `README.md` for environment details and trou
    - “Use local-worktree-orchestrator to run these stories in parallel”
    - “Open PRs with git-worktree-parallel-prs”
    - “Create requirement docs with project-document”
+   - “Check this text with llm-writing”
 3. The agent reads the corresponding `SKILL.md` and follows the workflow.
 
 ## Contributing

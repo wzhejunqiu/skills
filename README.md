@@ -21,11 +21,13 @@ npx skills add wzhejunqiu/skills --list
 npx skills add wzhejunqiu/skills --skill local-worktree-orchestrator
 npx skills add wzhejunqiu/skills --skill git-worktree-parallel-prs
 npx skills add wzhejunqiu/skills --skill project-document
+npx skills add wzhejunqiu/skills --skill llm-writing
 
 # 一次装多个
 npx skills add wzhejunqiu/skills \
   --skill local-worktree-orchestrator \
-  --skill project-document
+  --skill project-document \
+  --skill llm-writing
 
 # 装到全局（所有项目可用）
 npx skills add wzhejunqiu/skills -g --skill local-worktree-orchestrator
@@ -53,6 +55,7 @@ npx skills add ./skills   # 本地克隆目录
 | [local-worktree-orchestrator](skills/local-worktree-orchestrator/) | 本地 git worktree + manifest 状态机编排；线性摘取合入，不依赖 GitHub/`gh` |
 | [git-worktree-parallel-prs](skills/git-worktree-parallel-prs/) | 同上编排，但面向 GitHub PR：发布、审核、`gh pr merge` |
 | [project-document](skills/project-document/) | 按固定规范写六份需求文档（调研、威胁建模、概要/详细设计、研发计划、测试用例） |
+| [llm-writing](skills/llm-writing/) | 规范大模型中文写作：禁用 AI 味句式与套话，纠正生造词、直译词，统一术语 |
 
 每个 skill 目录内：
 
@@ -60,7 +63,7 @@ npx skills add ./skills   # 本地克隆目录
 - `README.md` — 给人看的上手说明（部分 skill 有）
 - `LICENSE` — 该 skill 的协议（MITNC-1.0）
 - `scripts/` — 编排脚本（worktree 相关 skill）
-- `references/` — 按需加载的细则（`project-document`）
+- `references/` — 按需加载的细则（`project-document`、`llm-writing`）
 
 ## 仓库结构
 
@@ -82,7 +85,11 @@ npx skills add ./skills   # 本地克隆目录
     │   ├── LICENSE
     │   ├── scripts/
     │   └── ...
-    └── project-document/
+    ├── project-document/
+    │   ├── SKILL.md
+    │   ├── LICENSE
+    │   └── references/
+    └── llm-writing/
         ├── SKILL.md
         ├── LICENSE
         └── references/
@@ -97,6 +104,7 @@ npx skills add ./skills   # 本地克隆目录
 | `local-worktree-orchestrator` | Python 3、`git` |
 | `git-worktree-parallel-prs` | Python 3、`git`、[GitHub CLI `gh`](https://cli.github.com/)（已登录） |
 | `project-document` | 无（纯文档规范） |
+| `llm-writing` | 无（纯写作规范） |
 
 具体环境与排错见各 skill 的 `reference.md` / `README.md`。
 
@@ -107,6 +115,7 @@ npx skills add ./skills   # 本地克隆目录
    - 「用 local-worktree-orchestrator 并行做这几个 story」
    - 「按 git-worktree-parallel-prs 开 PR」
    - 「按 project-document 新建需求文档」
+   - 「按 llm-writing 检查这段文字」
 3. Agent 会读取对应 `SKILL.md` 并按流程执行。
 
 ## 开发 / 贡献
