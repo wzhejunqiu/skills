@@ -55,7 +55,7 @@ After install, each skill lands under `.agents/skills/<name>/` (or the agent dir
 | [local-worktree-orchestrator](skills/local-worktree-orchestrator/) | Local git worktree + manifest state-machine orchestration; linear cherry-pick integration; no GitHub/`gh` dependency |
 | [git-worktree-parallel-prs](skills/git-worktree-parallel-prs/) | Same orchestration model, aimed at GitHub PRs: publish, review, `gh pr merge` |
 | [project-document](skills/project-document/) | Write six requirement docs to a fixed template (research, threat model, HLD/LLD, delivery plan, test cases) |
-| [llm-writing](skills/llm-writing/) | Style rules for LLM-written Chinese prose: ban AI-flavored phrasing, fix literal translations, unify terminology |
+| [llm-writing](skills/llm-writing/) | Style rules for LLM-written Chinese prose: remove AI-flavored phrasing, translationese, jargon and template formatting; fix literal translations; unify terminology |
 
 Inside each skill directory:
 

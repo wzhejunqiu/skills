@@ -55,7 +55,7 @@ npx skills add ./skills   # 本地克隆目录
 | [local-worktree-orchestrator](skills/local-worktree-orchestrator/) | 本地 git worktree + manifest 状态机编排；线性摘取合入，不依赖 GitHub/`gh` |
 | [git-worktree-parallel-prs](skills/git-worktree-parallel-prs/) | 同上编排，但面向 GitHub PR：发布、审核、`gh pr merge` |
 | [project-document](skills/project-document/) | 按固定规范写六份需求文档（调研、威胁建模、概要/详细设计、研发计划、测试用例） |
-| [llm-writing](skills/llm-writing/) | 规范大模型中文写作：禁用 AI 味句式与套话，纠正生造词、直译词，统一术语 |
+| [llm-writing](skills/llm-writing/) | 规范大模型中文写作：去除 AI 味句式、翻译腔、黑话套话与八股排版，纠正生造词、直译词，统一术语 |
 
 每个 skill 目录内：
 
